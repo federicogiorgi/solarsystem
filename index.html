@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Outer Solar System Explorer — Trans-Neptunian Object Catalogue</title>
+  <meta name="description" content="Interactive 3D WebGL explorer of the Sun, 8 major planets, 15 dwarf planets, and 2,128 trans-Neptunian objects (TNOs) from NSC DR2, HSC-SSP PDR3, and DECaPS2." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23050a16'/%3E%3Cellipse cx='32' cy='32' rx='26' ry='11' transform='rotate(-22 32 32)' fill='none' stroke='%2338bdf8' stroke-width='2' opacity='0.75'/%3E%3Cellipse cx='32' cy='32' rx='17' ry='7' transform='rotate(18 32 32)' fill='none' stroke='%23fbbf24' stroke-width='1.5' opacity='0.65'/%3E%3Ccircle cx='32' cy='32' r='7.5' fill='%23fbbf24'/%3E%3Ccircle cx='52' cy='23' r='2.8' fill='%2338bdf8'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <div id="app">
+    <div id="canvas-container" aria-label="Interactive 3D Outer Solar System visualization"></div>
+    <div id="labels-layer" aria-hidden="true"></div>
+
+    <!-- Hover Tooltip -->
+    <div id="hover-tooltip" class="tooltip hidden"></div>
+
+    <!-- Top Floating Header -->
+    <header id="top-bar" class="glass-panel">
+      <div class="brand-group">
+        <button id="btn-toggle-left" class="icon-btn active" title="Toggle Controls Panel (C)" aria-label="Toggle Controls Panel">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
+        <div class="brand-text">
+          <h1>OUTER SOLAR SYSTEM</h1>
+          <span id="header-subtitle" class="subtitle">Loading TNO Catalogue…</span>
+        </div>
+      </div>
+
+      <!-- Omni Search -->
+      <div class="search-wrap">
+        <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="search-input" type="text" placeholder="Search Sun, planets, Eris, FMG1089…" autocomplete="off" spellcheck="false" />
+        <kbd class="search-kbd">/</kbd>
+        <div id="search-results" class="search-dropdown hidden"></div>
+      </div>
+
+      <!-- Camera & Scale Presets -->
+      <div class="top-actions">
+        <div class="segmented" id="scale-toggle" title="Toggle between true physical AU scale and compressed logarithmic view">
+          <button data-scale="linear" class="seg-btn active">Linear AU</button>
+          <button data-scale="compressed" class="seg-btn">Log View</button>
+        </div>
+        <div class="camera-presets">
+          <button class="chip-btn" data-preset="outer" title="Kuiper Belt & Giant Planets">Outer</button>
+          <button class="chip-btn" data-preset="inner" title="Sun & Inner Planets">Inner</button>
+          <button class="chip-btn" data-preset="extreme" title="Extreme & Detached TNOs">Extreme</button>
+          <button class="chip-btn" data-preset="top" title="Top-down Ecliptic North Pole">Top</button>
+          <button class="chip-btn" data-preset="edge" title="Edge-on Inclination Profile">Edge</button>
+        </div>
+        <button id="btn-toggle-diagram" class="icon-btn active" title="Toggle 2D Orbital Diagram (D)" aria-label="Toggle 2D Orbital Diagram">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><circle cx="9" cy="13" r="1.5" fill="currentColor"/><circle cx="14" cy="9" r="1.5" fill="currentColor"/><circle cx="18" cy="14" r="1.5" fill="currentColor"/><circle cx="12" cy="16" r="1.5" fill="currentColor"/></svg>
+        </button>
+        <button id="btn-info" class="icon-btn" title="About Catalogue & Controls" aria-label="About Catalogue">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Left Controls Drawer -->
+    <aside id="left-panel" class="glass-panel side-panel">
+      <div class="panel-scroll">
+        <!-- Quick Jump Highlights -->
+        <section class="panel-section">
+          <div class="section-head">
+            <h2>Featured Worlds &amp; Discoveries</h2>
+          </div>
+          <div id="highlights-grid" class="highlights-grid"></div>
+        </section>
+
+        <!-- Color Coding -->
+        <section class="panel-section">
+          <div class="section-head">
+            <h2>Color TNOs By</h2>
+          </div>
+          <div class="color-mode-grid" id="color-mode-selector">
+            <button class="mode-btn active" data-mode="status">Discovery Status</button>
+            <button class="mode-btn" data-mode="dynClass">Dynamical Class</button>
+            <button class="mode-btn" data-mode="dataset">Survey Dataset</button>
+            <button class="mode-btn" data-mode="H">Abs. Mag (H<sub>V</sub>)</button>
+            <button class="mode-btn" data-mode="colorGR">Color (g &minus; r)</button>
+          </div>
+          <div id="legend-list" class="legend-list"></div>
+        </section>
+
+        <!-- Scene Layers -->
+        <section class="panel-section">
+          <div class="section-head">
+            <h2>Layers &amp; Overlays</h2>
+          </div>
+          <div class="toggle-list">
+            <label class="toggle-row"><span>Major Planets (8)</span><input type="checkbox" id="chk-planets" checked /></label>
+            <label class="toggle-row"><span>Planet Orbits</span><input type="checkbox" id="chk-planet-orbits" checked /></label>
+            <label class="toggle-row"><span>Known Dwarf Planets (15)</span><input type="checkbox" id="chk-dwarfs" checked /></label>
+            <label class="toggle-row"><span>Dwarf Planet Orbits</span><input type="checkbox" id="chk-dwarf-orbits" checked /></label>
+            <label class="toggle-row"><span>Catalogue TNOs</span><input type="checkbox" id="chk-tnos" checked /></label>
+            <label class="toggle-row"><span>L2 Discovery Orbits (132)</span><input type="checkbox" id="chk-l2-orbits" /></label>
+            <label class="toggle-row"><span>Ecliptic AU Grid &amp; Belt</span><input type="checkbox" id="chk-grid" checked /></label>
+            <label class="toggle-row"><span>Body Labels</span><input type="checkbox" id="chk-labels" checked /></label>
+            <label class="toggle-row toggle-audit">
+              <span>Include failed-audit entries <em id="audit-count-tag">(108)</em></span>
+              <input type="checkbox" id="chk-audit-failed" />
+            </label>
+          </div>
+        </section>
+
+        <!-- Orbital Filters -->
+        <section class="panel-section">
+          <div class="section-head">
+            <h2>Orbital Filters</h2>
+            <button id="btn-reset-filters" class="link-btn">Reset</button>
+          </div>
+          <div class="filter-controls">
+            <div class="filter-group">
+              <div class="filter-label"><span>Semimajor axis <em>a</em> (AU)</span><span id="val-a-range" class="mono">0 – 1500</span></div>
+              <div class="dual-slider">
+                <input type="range" id="rng-a-min" min="0" max="1500" step="1" value="0" />
+                <input type="range" id="rng-a-max" min="20" max="1500" step="1" value="1500" />
+              </div>
+            </div>
+            <div class="filter-group">
+              <div class="filter-label"><span>Perihelion <em>q</em> (AU)</span><span id="val-q-range" class="mono">0 – 80</span></div>
+              <div class="dual-slider">
+                <input type="range" id="rng-q-min" min="0" max="80" step="0.5" value="0" />
+                <input type="range" id="rng-q-max" min="5" max="80" step="0.5" value="80" />
+              </div>
+            </div>
+            <div class="filter-group">
+              <div class="filter-label"><span>Inclination <em>i</em> (°)</span><span id="val-i-range" class="mono">0° – 180°</span></div>
+              <div class="dual-slider">
+                <input type="range" id="rng-i-min" min="0" max="180" step="1" value="0" />
+                <input type="range" id="rng-i-max" min="1" max="180" step="1" value="180" />
+              </div>
+            </div>
+            <div class="filter-group">
+              <div class="filter-label"><span>Max Abs. Mag <em>H<sub>V</sub></em></span><span id="val-h-max" class="mono">&le; 10.5</span></div>
+              <input type="range" id="rng-h-max" min="-2" max="10.5" step="0.1" value="10.5" />
+            </div>
+            <label class="toggle-row" style="margin-top:4px;">
+              <span>Retrograde only (<em>i</em> &gt; 90°)</span>
+              <input type="checkbox" id="chk-retrograde" />
+            </label>
+          </div>
+          <div id="filter-summary" class="filter-summary mono"></div>
+        </section>
+
+        <!-- Pinned Orbits -->
+        <section class="panel-section" id="pinned-section" style="display:none;">
+          <div class="section-head">
+            <h2>Pinned Orbits</h2>
+            <button id="btn-clear-pins" class="link-btn">Clear</button>
+          </div>
+          <div id="pinned-list" class="pinned-list"></div>
+        </section>
+      </div>
+    </aside>
+
+    <!-- Right Object Inspector Drawer -->
+    <aside id="right-panel" class="glass-panel side-panel right-panel collapsed">
+      <div class="inspector-header">
+        <div>
+          <div id="insp-badges" class="badge-row"></div>
+          <h2 id="insp-title">Select an Object</h2>
+          <div id="insp-subtitle" class="insp-subtitle mono"></div>
+        </div>
+        <button id="btn-close-inspector" class="icon-btn" title="Close Inspector (Esc)" aria-label="Close Inspector">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div id="insp-body" class="panel-scroll inspector-body"></div>
+    </aside>
+
+    <!-- Linked 2D Orbital Diagram Panel -->
+    <section id="diagram-panel" class="glass-panel diagram-panel">
+      <div class="diagram-header">
+        <div class="diagram-tabs" id="diagram-axis-tabs">
+          <button class="dtab active" data-plot="ae">a vs e</button>
+          <button class="dtab" data-plot="ai">a vs i</button>
+          <button class="dtab" data-plot="aq">a vs q</button>
+          <button class="dtab" data-plot="aH">a vs H<sub>V</sub></button>
+        </div>
+        <div class="diagram-controls">
+          <button id="btn-diagram-zoom" class="mini-btn active" title="Toggle Kuiper Belt zoom (25–120 AU) vs Full log range (15–1600 AU)">Full Log</button>
+          <button id="btn-diagram-size" class="mini-btn" title="Expand / Compact diagram">Expand</button>
+        </div>
+      </div>
+      <div class="diagram-canvas-wrap">
+        <canvas id="diagram-canvas"></canvas>
+      </div>
+    </section>
+
+    <!-- Bottom Time Control Dock -->
+    <footer id="time-dock" class="glass-panel">
+      <div class="time-buttons">
+        <button id="btn-reverse" class="icon-btn" title="Reverse Time Direction" aria-label="Reverse Time">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M11 19V5l-9 7 9 7zm11 0V5l-9 7 9 7z"/></svg>
+        </button>
+        <button id="btn-play" class="icon-btn play-btn" title="Play / Pause Orbital Motion (Space)" aria-label="Play or Pause">
+          <svg id="icon-play" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+          <svg id="icon-pause" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="display:none;"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+        </button>
+        <select id="speed-select" class="speed-select" title="Simulation Speed">
+          <option value="1">1 day / s</option>
+          <option value="30">1 mo / s</option>
+          <option value="365.25" selected>1 yr / s</option>
+          <option value="1826.25">5 yr / s</option>
+          <option value="9131.25">25 yr / s</option>
+          <option value="36525">100 yr / s</option>
+        </select>
+      </div>
+
+      <div class="time-scrubber-wrap">
+        <div class="time-readout">
+          <span id="date-display" class="mono date-main">2026-12-18</span>
+          <span id="mjd-display" class="mono date-sub">MJD 61392</span>
+        </div>
+        <input type="range" id="time-scrubber" min="1950" max="2150" step="0.05" value="2026.96" />
+      </div>
+
+      <div class="time-jumps">
+        <button id="btn-today" class="mini-btn" title="Jump to Current Epoch (Dec 2026)">2026</button>
+        <button id="btn-j2000" class="mini-btn" title="Jump to J2000.0 Reference Epoch">J2000</button>
+      </div>
+    </footer>
+
+    <!-- Info / About Modal -->
+    <div id="info-modal" class="modal-backdrop hidden">
+      <div class="glass-panel modal-card">
+        <div class="modal-header">
+          <h2>Outer Solar System &amp; TNO Catalogue Explorer</h2>
+          <button id="btn-close-modal" class="icon-btn" aria-label="Close">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          </button>
+        </div>
+        <div class="modal-content">
+          <p>
+            An interactive 3D Keplerian explorer of the outer Solar System showcasing the <strong>Sun</strong>,
+            all <strong>8 major planets</strong>, <strong>15 known dwarf planets &amp; major candidates</strong>
+            (IAU 5 + Gonggong, Quaoar, Sedna, Orcus, Salacia, Varuna, Ixion, Varda, 2014 UZ224, and 2015 RR245),
+            and <strong>2,128 distinct trans-Neptunian objects (TNOs)</strong> with full 3D barycentric orbits
+            compiled from the frozen multi-survey catalogue (Version 1.0, 13 December 2026) spanning
+            <strong>NSC DR2</strong>, <strong>HSC-SSP PDR3 Wide</strong>, and <strong>DECaPS2</strong>.
+          </p>
+          <div class="modal-stats">
+            <div><strong class="gold">126</strong><span>New L2 Confirmed</span></div>
+            <div><strong class="coral">6</strong><span>Giorgi 2026 L2</span></div>
+            <div><strong class="cyan">474</strong><span>L1 Candidates</span></div>
+            <div><strong class="indigo">1,522</strong><span>Known / Other / ITF</span></div>
+          </div>
+          <h3>Controls &amp; Shortcuts</h3>
+          <ul class="shortcuts-list">
+            <li><kbd>Left Drag</kbd> Orbit camera around target</li>
+            <li><kbd>Right Drag</kbd> Pan camera freely</li>
+            <li><kbd>Scroll</kbd> Zoom smoothly (0.5 AU to 3,000+ AU)</li>
+            <li><kbd>Click</kbd> Select planet, dwarf planet, or TNO &amp; show orbit</li>
+            <li><kbd>Double-Click</kbd> Fly camera to selected body</li>
+            <li><kbd>Space</kbd> Play / Pause Keplerian time evolution</li>
+            <li><kbd>/</kbd> Focus Omni-Search bar</li>
+            <li><kbd>L</kbd> Toggle Linear AU / Compressed Log scale</li>
+            <li><kbd>D</kbd> Toggle 2D orbital diagram</li>
+            <li><kbd>C</kbd> Toggle left control panel</li>
+            <li><kbd>Esc</kbd> Clear selection / close modal</li>
+          </ul>
+          <p class="modal-foot">
+            Planetary orbits: JPL Standish (1992) J2000 Ecliptic. Dwarf planet orbits: NASA/JPL Small-Body Database (full precision).
+            TNO orbits: Barycentric J2000 Ecliptic osculating elements propagated via two-body Keplerian motion.
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div id="loading-screen" class="loading-screen">
+      <div class="loader-orbit">
+        <div class="loader-sun"></div>
+        <div class="loader-ring"></div>
+      </div>
+      <div class="loader-text">Initializing Outer Solar System…</div>
+    </div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

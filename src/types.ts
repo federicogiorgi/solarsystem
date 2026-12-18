@@ -1,0 +1,207 @@
+export type DiscoveryStatus =
+  | 'l2_new'
+  | 'l2_prev'
+  | 'l1'
+  | 'known'
+  | 'other_search'
+  | 'itf_unmatched';
+
+export type DynClassGroup =
+  | 'Cold Classical'
+  | 'Hot Classical'
+  | 'Resonant'
+  | 'Detached'
+  | 'Scattering'
+  | 'Unconstrained'
+  | 'Unclassified';
+
+export type ColorMode = 'status' | 'dynClass' | 'dataset' | 'H' | 'colorGR';
+export type ScaleMode = 'linear' | 'compressed';
+export type PlotMode = 'ae' | 'ai' | 'aq' | 'aH';
+
+export interface SunData {
+  id: string;
+  name: string;
+  radiusKm: number;
+  spectralType: string;
+  description: string;
+}
+
+export interface PlanetRingData {
+  inner: number;
+  outer: number;
+  color: string;
+  opacity: number;
+}
+
+export interface PlanetData {
+  id: string;
+  name: string;
+  type: 'terrestrial' | 'gas_giant' | 'ice_giant';
+  color: string;
+  orbitColor: string;
+  radiusKm: number;
+  massEarth: number;
+  periodYr: number;
+  axialTiltDeg: number;
+  moons: number;
+  rings?: PlanetRingData;
+  a: number;
+  aDot: number;
+  e: number;
+  eDot: number;
+  i: number;
+  iDot: number;
+  L: number;
+  LDot: number;
+  wBar: number;
+  wBarDot: number;
+  node: number;
+  nodeDot: number;
+  b?: number;
+  c?: number;
+  s?: number;
+  f?: number;
+  description: string;
+}
+
+export interface PlanetsPayload {
+  epochMjd: number;
+  reference: string;
+  sun: SunData;
+  planets: PlanetData[];
+}
+
+export interface DwarfData {
+  id: string;
+  name: string;
+  designation: string;
+  iau: boolean;
+  dynClass: string;
+  diameterKm: number;
+  moons: number;
+  discovered: number;
+  H: number | null;
+  color: string;
+  orbitColor: string;
+  oblate?: boolean;
+  catalogueMatch?: string | null;
+  description: string;
+  a: number;
+  e: number;
+  i: number;
+  node: number;
+  argp: number;
+  M0: number;
+  q: number;
+  Q: number;
+  periodYr: number;
+  jplEpochJd: number;
+}
+
+export interface DwarfsPayload {
+  epochMjd: number;
+  reference: string;
+  dwarfs: DwarfData[];
+}
+
+export interface TnoData {
+  id: string;
+  lbl: string;
+  st: DiscoveryStatus;
+  ds: 'NSC' | 'HSC' | 'DCP' | string;
+  cat: string;
+  dg: DynClassGroup;
+  ok: boolean;
+  a: number;
+  e: number;
+  i: number;
+  om: number;
+  w: number;
+  M0: number;
+  q: number;
+  Q: number;
+  fmg?: string;
+  mpc?: string;
+  ev?: string;
+  dyn?: string;
+  rc?: string;
+  reg?: string;
+  dsAll?: string[];
+  regAll?: string[];
+  altIds?: string[];
+  osId?: string;
+  itf?: string;
+  ob?: string;
+  H?: number;
+  He?: number;
+  mr?: number;
+  ae?: number;
+  ee?: number;
+  ie?: number;
+  qe?: number;
+  nd?: number;
+  nn?: number;
+  ns?: number;
+  arc?: number;
+  rms?: number;
+  gr?: number;
+  ri?: number;
+  rz?: number;
+  D?: number;
+  D16?: number;
+  D84?: number;
+  arch?: string;
+  p400?: number;
+  dw?: string;
+  note?: string;
+}
+
+export interface TnoCatalogueMeta {
+  catalogueVersion: string;
+  frozenDate: string;
+  epochMjd: number;
+  totalEntries: number;
+  distinctWithOrbits: number;
+  auditFailedCount: number;
+  statusCounts: Record<string, number>;
+  source: string;
+}
+
+export interface TnosPayload {
+  meta: TnoCatalogueMeta;
+  tnos: TnoData[];
+}
+
+export type SelectableBody =
+  | { kind: 'sun'; data: SunData }
+  | { kind: 'planet'; data: PlanetData }
+  | { kind: 'dwarf'; data: DwarfData }
+  | { kind: 'tno'; data: TnoData; index: number };
+
+export interface FilterState {
+  colorMode: ColorMode;
+  includeAuditFailed: boolean;
+  hiddenStatuses: Set<string>;
+  hiddenDynClasses: Set<string>;
+  hiddenDatasets: Set<string>;
+  aMin: number;
+  aMax: number;
+  qMin: number;
+  qMax: number;
+  iMin: number;
+  iMax: number;
+  hMax: number;
+  retrogradeOnly: boolean;
+}
+
+export interface LayerState {
+  planets: boolean;
+  planetOrbits: boolean;
+  dwarfs: boolean;
+  dwarfOrbits: boolean;
+  tnos: boolean;
+  l2Orbits: boolean;
+  grid: boolean;
+  labels: boolean;
+}
