@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 EXO_DIR = Path(r"D:\Drive\projects\exoplanets2")
+EXO1_DIR = Path(r"D:\Drive\projects\exoplanets")
 OUT_DIR = Path(r"D:\Drive\projects\solarsystem\public\data")
 
 # Constants
@@ -470,12 +471,39 @@ def build_tnos() -> dict[str, Any]:
         n120 = {r["catalogue_name"]: r for r in csv.DictReader(f, delimiter="\t")}
 
     # Extra fallback epoch ra/dec from 120_catalogue_links (used for NSC0001..NSC0007)
+    # Also collect first_paper (exoplanets/) internal_link_id aliases for every catalogue_name
     link_radec: dict[str, tuple[float, float, float]] = {}
+    first_paper_ids: dict[str, list[str]] = {}
     with open(l120_path, encoding="utf-8") as f:
         for r in csv.DictReader(f, delimiter="\t"):
             cn = r["catalogue_name"]
             if cn not in link_radec and r.get("ra_epoch_deg") and r.get("dec_epoch_deg") and r.get("epoch_mjd_tdb"):
                 link_radec[cn] = (float(r["ra_epoch_deg"]), float(r["dec_epoch_deg"]), float(r["epoch_mjd_tdb"]))
+            if r.get("run_tag") == "first_paper" and r.get("internal_link_id"):
+                first_paper_ids.setdefault(cn, [])
+                if r["internal_link_id"] not in first_paper_ids[cn]:
+                    first_paper_ids[cn].append(r["internal_link_id"])
+
+    # Load Giorgi (2026) Table S4 from D:\Drive\projects\exoplanets for Paper 1 names, link_ids & metadata
+    exo1_table_s4: dict[str, dict[str, str]] = {}
+    exo1_s4_path = EXO1_DIR / "manuscript" / "supplementary" / "Table_S4.tsv"
+    if exo1_s4_path.exists():
+        with open(exo1_s4_path, encoding="utf-8") as f:
+            for r in csv.DictReader(f, delimiter="\t"):
+                exo1_table_s4[r["object_id"].strip()] = r
+
+    # Informal names & MPC ADES trkSub identifiers from D:\Drive\projects\exoplanets (Giorgi 2026)
+    exo1_extra_aliases: dict[str, list[str]] = {
+        "decam_north_0030": ["Enyo", "LNK0030"],
+        "decam_north_0060": ["LNK0060"],
+        "decam_north_0032": ["LNK0032"],
+        "decam_north_0018": ["LNK0018"],
+        "decam_north_0056": ["LNK0055"],
+        "decam_north_0057": ["LNK0056"],
+        "decam_known_answer_0002": ["LNK0003"],
+        "decam_north_0024": ["DECam north #29", "LNK0029"],
+        "decam_north_0029": ["DECam north #27", "LNK0027"],
+    }
 
     # Map dwarf planet catalogue matches
     dwarf_by_cn = {spec["catalogueMatch"]: spec["id"] for spec in DWARF_SPECS if spec.get("catalogueMatch")}
@@ -643,15 +671,54 @@ def build_tnos() -> dict[str, Any]:
 
         mpc = r["mpc_designation"].strip() or r["post_link_designation"].strip()
         fmg = r["fmg_name"].strip()
+
+        # Collect Paper 1 (D:\Drive\projects\exoplanets) aliases across all members of this component
+        aliases: list[str] = []
+        exo1_s4_row: dict[str, str] | None = None
+        for member in comp_sorted:
+            for pid in first_paper_ids.get(member["catalogue_name"], []):
+                if pid not in aliases:
+                    aliases.append(pid)
+                if pid in exo1_table_s4:
+                    exo1_s4_row = exo1_table_s4[pid]
+                    lid = exo1_s4_row.get("link_id", "").strip()
+                    if lid and lid not in aliases:
+                        aliases.append(lid)
+                for ex in exo1_extra_aliases.get(pid, []):
+                    if ex not in aliases:
+                        aliases.append(ex)
+
+        # Put informal name "Enyo" first in aliases & feature it in display label
+        is_enyo = "Enyo" in aliases
+        if is_enyo:
+            aliases = ["Enyo"] + [a for a in aliases if a != "Enyo"]
+
         # Human-friendly display label
-        if fmg and mpc:
+        if is_enyo and fmg:
+            label = f"{fmg} (Enyo)"
+        elif fmg and mpc:
             label = f"{fmg} ({mpc})"
         elif fmg:
             label = fmg
         elif mpc:
             label = mpc
+        elif exo1_s4_row:
+            label = f"{cn} ({exo1_s4_row['object_id']})"
         else:
             label = cn
+
+        # Enrich Paper 1 (Giorgi 2026) objects with Table S4 dynamical class if missing in S1
+        if not raw_dyn and exo1_s4_row and exo1_s4_row.get("dynamical_class"):
+            s4_dyn = exo1_s4_row["dynamical_class"].strip()
+            if s4_dyn.startswith("Resonant"):
+                raw_dyn = s4_dyn.replace("Resonant ", "Resonant (") + ")" if "(" not in s4_dyn else s4_dyn
+                dyn_group = "Resonant"
+            elif s4_dyn.startswith("Main Classical"):
+                raw_dyn = "Hot Classical" if inc >= 5.0 else "Cold Classical"
+                dyn_group = raw_dyn
+            elif s4_dyn == "Detached":
+                raw_dyn = "Detached"
+                dyn_group = "Detached"
 
         audit_ok = r["audit_rule1_kept"].strip() != "False"
 
@@ -697,6 +764,8 @@ def build_tnos() -> dict[str, Any]:
             item["regAll"] = all_regions
         if other_cns:
             item["altIds"] = other_cns
+        if aliases:
+            item["aliases"] = aliases
         if r["other_search_id"].strip():
             item["osId"] = r["other_search_id"].strip()
         if r["unlinked_tracklet"].strip():
@@ -768,6 +837,16 @@ def build_tnos() -> dict[str, Any]:
             p400 = ffloat(s2.get("P_D_ge_400km"))
             if p400 is not None and p400 > 0:
                 item["p400"] = round(p400, 3)
+        elif exo1_s4_row:
+            if exo1_s4_row.get("archives", "").strip():
+                item["arch"] = exo1_s4_row["archives"].strip()
+            p400 = ffloat(exo1_s4_row.get("p_gt_400km"))
+            if p400 is not None and p400 > 0:
+                item["p400"] = round(p400, 3)
+            if item.get("arc") is None:
+                arc_s4 = ffloat(exo1_s4_row.get("arc_years"))
+                if arc_s4 is not None:
+                    item["arc"] = round(arc_s4, 2)
 
         if dwarf_match:
             item["dw"] = dwarf_match

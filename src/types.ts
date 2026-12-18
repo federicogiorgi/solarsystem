@@ -130,6 +130,7 @@ export interface TnoData {
   dsAll?: string[];
   regAll?: string[];
   altIds?: string[];
+  aliases?: string[];
   osId?: string;
   itf?: string;
   ob?: string;

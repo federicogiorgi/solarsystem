@@ -363,10 +363,11 @@ async function bootstrap(): Promise<void> {
 
       inspTitle.textContent = t.lbl;
       const subParts = [t.id];
-      if (t.fmg && t.lbl !== t.fmg) subParts.push(t.fmg);
+      if (t.fmg && !t.lbl.includes(t.fmg)) subParts.push(t.fmg);
       if (t.mpc && !t.lbl.includes(t.mpc)) subParts.push(t.mpc);
+      if (t.aliases?.length) subParts.push(t.aliases.filter((a) => !t.lbl.includes(a)).slice(0, 2).join(' · '));
       if (t.altIds?.length) subParts.push(`also ${t.altIds.join(', ')}`);
-      inspSubtitle.textContent = subParts.join(' · ');
+      inspSubtitle.textContent = subParts.filter(Boolean).join(' · ');
 
       const grSwatch =
         t.gr !== undefined
@@ -417,6 +418,7 @@ async function bootstrap(): Promise<void> {
           <table class="kv-table">
             <tr><td>Catalogue ID</td><td>${esc(t.id)}</td></tr>
             ${t.fmg ? `<tr><td>Discovery Name</td><td>${esc(t.fmg)}</td></tr>` : ''}
+            ${t.aliases?.length ? `<tr><td>Paper 1 / Aliases</td><td>${esc(t.aliases.join(', '))}</td></tr>` : ''}
             ${t.rc ? `<tr><td>Report Class</td><td>${esc(t.rc.replace(/_/g, ' '))}</td></tr>` : ''}
             <tr><td>Region</td><td>${esc(t.reg ?? '—')}</td></tr>
             <tr><td>Orbit Basis</td><td>${esc((t.ob ?? 'linking_only').replace(/_/g, ' '))}</td></tr>
@@ -631,7 +633,7 @@ async function bootstrap(): Promise<void> {
       },
     },
     {
-      label: 'FMG0001 · H=5.4',
+      label: 'Enyo · FMG0001',
       color: STATUS_COLORS.l2_prev,
       resolve: () => {
         const idx = tnoIndexByFmg.get('FMG0001');
@@ -863,6 +865,7 @@ async function bootstrap(): Promise<void> {
   // Omni-Search
   interface SearchEntry {
     searchText: string;
+    exactTerms: string[];
     name: string;
     meta: string;
     color: string;
@@ -874,6 +877,7 @@ async function bootstrap(): Promise<void> {
   const searchIndex: SearchEntry[] = [
     {
       searchText: 'sun star sol g2v',
+      exactTerms: ['sun', 'sol'],
       name: 'Sun',
       meta: 'Star · Center',
       color: '#fbbf24',
@@ -882,6 +886,7 @@ async function bootstrap(): Promise<void> {
     },
     ...planets.map((p): SearchEntry => ({
       searchText: `${p.name} ${p.type} planet`.toLowerCase(),
+      exactTerms: [p.name.toLowerCase()],
       name: p.name,
       meta: `Planet · ${p.a.toFixed(2)} AU`,
       color: p.orbitColor,
@@ -890,21 +895,35 @@ async function bootstrap(): Promise<void> {
     })),
     ...dwarfs.map((d): SearchEntry => ({
       searchText: `${d.name} ${d.designation} ${d.dynClass} ${d.catalogueMatch ?? ''} dwarf`.toLowerCase(),
+      exactTerms: [d.name.toLowerCase(), d.id.toLowerCase(), ...(d.catalogueMatch ? [d.catalogueMatch.toLowerCase()] : [])],
       name: d.name,
       meta: `${d.iau ? 'IAU Dwarf' : 'Dwarf Cand.'} · ${d.a.toFixed(1)} AU`,
       color: d.orbitColor,
       rank: 2,
       body: { kind: 'dwarf', data: d },
     })),
-    ...tnos.map((t, index): SearchEntry => ({
-      searchText: `${t.lbl} ${t.id} ${t.fmg ?? ''} ${t.mpc ?? ''} ${t.altIds?.join(' ') ?? ''} ${t.dyn ?? ''} ${t.ds} ${t.osId ?? ''} ${t.itf ?? ''}`.toLowerCase(),
-      name: t.lbl,
-      meta: `${t.id} · a=${t.a.toFixed(1)} AU${t.H !== undefined ? ` · H=${t.H.toFixed(1)}` : ''}`,
-      color: getTnoColorHex(t, 'status'),
-      diamond: t.st === 'l2_new' || t.st === 'l2_prev',
-      rank: t.st === 'l2_new' ? 3 : t.st === 'l2_prev' ? 4 : t.st === 'l1' ? 5 : 6,
-      body: { kind: 'tno', data: t, index },
-    })),
+    ...tnos.map((t, index): SearchEntry => {
+      const aliasList = t.aliases ?? [];
+      const paperId = aliasList.find((a) => a.startsWith('decam_') || a.startsWith('north_'));
+      const aliasNote = paperId ? ` · ${paperId}` : aliasList.length ? ` · ${aliasList[0]}` : '';
+      return {
+        searchText: `${t.lbl} ${t.id} ${t.fmg ?? ''} ${t.mpc ?? ''} ${aliasList.join(' ')} ${t.altIds?.join(' ') ?? ''} ${t.dyn ?? ''} ${t.ds} ${t.osId ?? ''} ${t.itf ?? ''}`.toLowerCase(),
+        exactTerms: [
+          t.lbl.toLowerCase(),
+          t.id.toLowerCase(),
+          ...(t.fmg ? [t.fmg.toLowerCase()] : []),
+          ...(t.mpc ? [t.mpc.toLowerCase()] : []),
+          ...aliasList.map((a) => a.toLowerCase()),
+          ...(t.altIds ?? []).map((a) => a.toLowerCase()),
+        ],
+        name: t.lbl,
+        meta: `${t.id}${aliasNote} · a=${t.a.toFixed(1)} AU`,
+        color: getTnoColorHex(t, 'status'),
+        diamond: t.st === 'l2_new' || t.st === 'l2_prev',
+        rank: t.st === 'l2_new' ? 3 : t.st === 'l2_prev' ? 4 : t.st === 'l1' ? 5 : 6,
+        body: { kind: 'tno', data: t, index },
+      };
+    }),
   ];
 
   const searchInput = document.getElementById('search-input') as HTMLInputElement;
@@ -933,9 +952,9 @@ async function bootstrap(): Promise<void> {
     const tokens = q.split(/\s+/);
     const hits = searchIndex.filter((e) => tokens.every((tok) => e.searchText.includes(tok)));
     hits.sort((a, b) => {
-      const aStarts = a.name.toLowerCase().startsWith(q) ? 0 : 1;
-      const bStarts = b.name.toLowerCase().startsWith(q) ? 0 : 1;
-      return aStarts - bStarts || a.rank - b.rank;
+      const aExact = a.exactTerms.some((term) => term === q) ? 0 : a.exactTerms.some((term) => term.startsWith(q)) ? 1 : 2;
+      const bExact = b.exactTerms.some((term) => term === q) ? 0 : b.exactTerms.some((term) => term.startsWith(q)) ? 1 : 2;
+      return aExact - bExact || a.rank - b.rank;
     });
     searchMatches = hits.slice(0, 18);
     activeSearchIdx = 0;
