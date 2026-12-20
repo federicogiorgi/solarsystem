@@ -41,7 +41,7 @@ interface PlanetNode {
   linearPos: THREE.Vector3;
   scaledPos: THREE.Vector3;
   state: OrbitalState;
-  baseVisualRadius: number;
+  relRadius: number;
 }
 
 interface DwarfNode {
@@ -54,6 +54,7 @@ interface DwarfNode {
   linearPos: THREE.Vector3;
   scaledPos: THREE.Vector3;
   state: OrbitalState;
+  relRadius: number;
 }
 
 interface SatelliteNode {
@@ -227,6 +228,12 @@ const SUN_FRAGMENT_SHADER = /* glsl */ `
 
 const GRID_RINGS_AU = [1, 5, 10, 20, 30, 40, 50, 100, 250, 500, 1000];
 const LABELED_RINGS_AU = new Set([10, 30, 50, 100, 250, 500, 1000]);
+const EARTH_RADIUS_KM = 6371.0;
+
+/** Unified relative visual radius shared across all major & dwarf planets (Earth = 1.0, disk area ∝ physical radius) */
+function computeRelativeBodyRadius(radiusKm: number): number {
+  return Math.sqrt(Math.max(1, radiusKm) / EARTH_RADIUS_KM);
+}
 
 // Visual outer radius budget [Linear AU, Compressed Log] per planet so satellite systems stay inside neighboring orbits
 const PLANET_SAT_BUDGET: Record<string, [number, number]> = {
@@ -704,17 +711,6 @@ export class SolarSystemScene {
   }
 
   private buildPlanets(planets: PlanetData[]): void {
-    const visualSizes: Record<string, number> = {
-      mercury: 0.14,
-      venus: 0.22,
-      earth: 0.24,
-      mars: 0.18,
-      jupiter: 0.88,
-      saturn: 0.74,
-      uranus: 0.54,
-      neptune: 0.52,
-    };
-
     const upAxis = new THREE.Vector3(0, 1, 0);
     for (const p of planets) {
       const group = new THREE.Group();
@@ -727,7 +723,7 @@ export class SolarSystemScene {
       }
       group.add(tiltGroup);
 
-      const baseR = visualSizes[p.id] ?? 0.35;
+      const relRadius = computeRelativeBodyRadius(p.radiusKm);
       const tex = createPlanetTexture(p.id, p.color);
       const mesh = new THREE.Mesh(
         new THREE.SphereGeometry(1, 36, 24),
@@ -811,7 +807,7 @@ export class SolarSystemScene {
         linearPos: new THREE.Vector3(state.x, state.y, state.z),
         scaledPos: new THREE.Vector3(state.x, state.y, state.z),
         state,
-        baseVisualRadius: baseR,
+        relRadius,
       });
     }
   }
@@ -851,8 +847,8 @@ export class SolarSystemScene {
         satellites: [],
         uFloor: Math.max(0, uMin - 0.14),
         uMax: Math.max(uMin + 0.25, uMax),
-        rStart: parent.baseVisualRadius * 1.4,
-        rOuter: parent.baseVisualRadius * 3.5,
+        rStart: parent.relRadius * 0.12,
+        rOuter: parent.relRadius * 0.4,
         lastRStart: -1,
         lastROuter: -1,
         visibleInView: true,
@@ -1201,6 +1197,7 @@ export class SolarSystemScene {
         linearPos: new THREE.Vector3(state.x, state.y, state.z),
         scaledPos: new THREE.Vector3(state.x, state.y, state.z),
         state,
+        relRadius: computeRelativeBodyRadius(d.diameterKm * 0.5),
       });
     }
   }
@@ -1704,7 +1701,7 @@ export class SolarSystemScene {
       }
       if (this.targetScaleMode === 'compressed') dist = 14;
     } else if (body.kind === 'dwarf') {
-      dist = Math.max(12, Math.min(48, pos.length() * 0.35));
+      dist = Math.max(2.2, Math.min(32, pos.length() * 0.28));
     } else {
       dist = Math.max(14, Math.min(55, pos.length() * 0.32));
     }
@@ -2085,14 +2082,22 @@ export class SolarSystemScene {
     this.tnoMat.uniforms.uPixelRatio.value = Math.min(window.devicePixelRatio || 1, 2);
   };
 
-  /** Adaptive visual sizing so Sun, planets, dwarfs, and reticles remain legible from 1 AU to 2,000 AU */
+  /** Adaptive visual sizing so Sun, planets, dwarfs, and reticles stay legible on one unified relative body scale */
   private updateAdaptiveScales(elapsedSec: number): void {
     const camPos = this.camera.position;
     const sunDist = camPos.length();
+    const isLog = this.scaleBlend > 0.2;
 
-    // Sun visual radius: small enough in linear view not to swallow Mercury (0.39 AU), luminous when zoomed out
-    const maxSunLinear = this.scaleBlend > 0.2 ? 2.6 : 0.28 + Math.min(1.85, sunDist * 0.011);
-    const sunRadius = Math.max(0.16, Math.min(2.6, Math.min(maxSunLinear, sunDist * 0.019)));
+    // Unified Earth-equivalent unit radius at camera distance `dist`, shared across ALL 8 major & 15 dwarf planets
+    const earthFloor = isLog ? 0.13 : 0.06;
+    const earthCap = isLog ? 1.1 : 1.35;
+    const earthScaleAtDist = (dist: number): number =>
+      Math.max(earthFloor, Math.min(earthCap, dist * 0.0044));
+
+    // Sun visual radius: stays inside Mercury (0.39 AU) in close linear view, yet always larger than Jupiter
+    const sunEarthRef = earthScaleAtDist(sunDist);
+    const maxSun = isLog ? 4.8 : 5.0;
+    const sunRadius = Math.max(0.22, Math.min(maxSun, Math.max(sunDist * 0.017, sunEarthRef * 3.65)));
     this.sunGroup.scale.setScalar(sunRadius);
 
     // Subtle corona breathing
@@ -2100,24 +2105,22 @@ export class SolarSystemScene {
     this.sunGlowInner.scale.setScalar(4.8 * pulse);
     this.sunGlowOuter.scale.setScalar(13.5 * pulse);
 
-    // Planets
+    // Major planets (unified relative scale: Jupiter 3.31 > Saturn 3.02 > Uranus 2.00 ≈ Neptune 1.97 > Earth 1.00 > Mars 0.73 > Mercury 0.62)
     for (const p of this.planetNodes) {
       const dist = camPos.distanceTo(p.scaledPos);
-      // Never swallow neighbor orbits when zoomed into inner system, yet stay clearly visible at 150 AU
-      const adaptive = Math.max(p.baseVisualRadius * 0.35, Math.min(p.baseVisualRadius * 4.5, dist * 0.0125 * (p.data.type === 'terrestrial' ? 0.65 : 1.05)));
-      const clamped = p.data.type === 'terrestrial' && this.scaleBlend < 0.25 ? Math.min(adaptive, 0.16 + dist * 0.0055) : adaptive;
-      p.group.scale.setScalar(clamped);
+      const r = earthScaleAtDist(dist) * p.relRadius;
+      p.group.scale.setScalar(r);
       p.mesh.rotation.y += 0.004;
     }
 
     // Major Planet Satellites (adaptive envelope around each parent planet)
     this.updateSatelliteVisualLayout(false);
 
-    // 15 Dwarf planets
+    // 15 Dwarf planets (exact same unified relative scale: Pluto 0.43 ≈ Eris 0.43 > Haumea 0.35 > Makemake 0.34 > Ceres 0.27 > 2014 UZ224 0.22)
     for (const d of this.dwarfNodes) {
       const dist = camPos.distanceTo(d.scaledPos);
-      const s = Math.max(0.14, Math.min(3.8, dist * (d.data.iau ? 0.0085 : 0.0068)));
-      d.group.scale.setScalar(s);
+      const r = earthScaleAtDist(dist) * d.relRadius;
+      d.group.scale.setScalar(r);
       d.mesh.rotation.y += 0.006;
     }
 

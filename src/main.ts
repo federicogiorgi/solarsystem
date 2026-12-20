@@ -186,11 +186,35 @@ async function bootstrap(): Promise<void> {
   let diagram!: OrbitalDiagram;
 
   const chkSatellites = document.getElementById('chk-satellites') as HTMLInputElement;
+  const chkAllLayers = document.getElementById('chk-all-layers') as HTMLInputElement;
+  const wrapAllLayers = document.getElementById('wrap-all-layers')!;
+  const layerToggleDefs: Array<[string, keyof LayerState]> = [
+    ['chk-planets', 'planets'],
+    ['chk-planet-orbits', 'planetOrbits'],
+    ['chk-satellites', 'satellites'],
+    ['chk-dwarfs', 'dwarfs'],
+    ['chk-dwarf-orbits', 'dwarfOrbits'],
+    ['chk-tnos', 'tnos'],
+    ['chk-l2-orbits', 'l2Orbits'],
+    ['chk-grid', 'grid'],
+    ['chk-labels', 'labels'],
+  ];
+
+  const syncAllLayersToggle = () => {
+    const onCount = layerToggleDefs.reduce((n, [, key]) => n + (layerState[key] ? 1 : 0), 0);
+    const allOn = onCount === layerToggleDefs.length;
+    const allOff = onCount === 0;
+    chkAllLayers.checked = !allOff;
+    chkAllLayers.indeterminate = !allOn && !allOff;
+    wrapAllLayers.title = allOff ? 'Turn all layers & overlays on' : 'Turn all layers & overlays off';
+  };
+
   const ensureSatellitesVisible = () => {
     if (!layerState.satellites) {
       layerState.satellites = true;
       chkSatellites.checked = true;
       scene.applyLayerVisibility();
+      syncAllLayersToggle();
     }
   };
 
@@ -848,7 +872,7 @@ async function bootstrap(): Promise<void> {
   });
 
   // Layer Toggles
-  const bindLayerCheck = (id: string, key: keyof LayerState) => {
+  const layerCheckboxes = layerToggleDefs.map(([id, key]) => {
     const el = document.getElementById(id) as HTMLInputElement;
     el.addEventListener('change', () => {
       layerState[key] = el.checked;
@@ -858,17 +882,27 @@ async function bootstrap(): Promise<void> {
         renderInspector(currentSelection);
       }
       diagram.setVisibleMask(scene.getVisibleTnoMask());
+      syncAllLayersToggle();
     });
-  };
-  bindLayerCheck('chk-planets', 'planets');
-  bindLayerCheck('chk-planet-orbits', 'planetOrbits');
-  bindLayerCheck('chk-satellites', 'satellites');
-  bindLayerCheck('chk-dwarfs', 'dwarfs');
-  bindLayerCheck('chk-dwarf-orbits', 'dwarfOrbits');
-  bindLayerCheck('chk-tnos', 'tnos');
-  bindLayerCheck('chk-l2-orbits', 'l2Orbits');
-  bindLayerCheck('chk-grid', 'grid');
-  bindLayerCheck('chk-labels', 'labels');
+    return { el, key };
+  });
+
+  chkAllLayers.addEventListener('change', () => {
+    const anyOn = layerToggleDefs.some(([, key]) => layerState[key]);
+    const next = !anyOn;
+    for (const { el, key } of layerCheckboxes) {
+      layerState[key] = next;
+      el.checked = next;
+    }
+    scene.applyLayerVisibility();
+    diagram.setShowDwarfs(layerState.dwarfs);
+    if (currentSelection?.kind === 'planet') {
+      renderInspector(currentSelection);
+    }
+    diagram.setVisibleMask(scene.getVisibleTnoMask());
+    syncAllLayersToggle();
+  });
+  syncAllLayersToggle();
 
   // Include failed-audit toggle (OFF by default)
   const chkAudit = document.getElementById('chk-audit-failed') as HTMLInputElement;
