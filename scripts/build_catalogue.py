@@ -454,6 +454,81 @@ def build_dwarfs() -> dict[str, Any]:
     }
 
 
+L2_STATUS_BY_REPORT_CLASS = {
+    "not_reported_before": "l2_n",
+    "first_orbit_of_reported_tracklets": "l2_t",
+    "also_in_other_search": "l2_o",
+}
+
+DETACHED_DAGGER_NOTE = (
+    "Perihelion beyond 45 au: listed as Detached in Table 4 of the paper; "
+    "the fixed 10-Myr classification rule gives Scattering."
+)
+
+
+def paper_counts(s1_rows: list[dict[str, str]]) -> dict[str, int]:
+    """
+    Counts of the catalogue as the manuscript gives them (abstract, Tables 2 and 3):
+    an object linked in two data sets is counted once (cross_dataset_matches); entries
+    of one data set are not merged further.
+    """
+    parent = {r["catalogue_name"]: r["catalogue_name"] for r in s1_rows}
+
+    def find(x: str) -> str:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for r in s1_rows:
+        for m in r["cross_dataset_matches"].split(","):
+            m = m.strip()
+            if m and m in parent:
+                parent[find(r["catalogue_name"])] = find(m)
+
+    comps: dict[str, list[dict[str, str]]] = {}
+    for r in s1_rows:
+        comps.setdefault(find(r["catalogue_name"]), []).append(r)
+
+    ident = {"designated": 0, "otherLists": 0, "tracklets": 0, "unmatched": 0}
+    for comp in comps.values():
+        cats = {x["category_catalogue"].strip() for x in comp}
+        if "known" in cats:
+            ident["designated"] += 1
+        elif cats & {"other_search", "giorgi2026_candidate", "giorgi2026_validation_object"}:
+            ident["otherLists"] += 1
+        elif "itf" in cats:
+            ident["tracklets"] += 1
+        else:
+            ident["unmatched"] += 1
+
+    new_l2 = [r for r in s1_rows if r["is_new_l2"] == "True"]
+    rc = [r["report_class"].strip() for r in new_l2]
+    out = {
+        "entries": len(s1_rows),
+        "distinctObjects": len(comps),
+        "entriesWithoutOrbit": sum(1 for r in s1_rows if not r["a_au"]),
+        **ident,
+        "paper1Candidates": sum(
+            1 for r in s1_rows
+            if r["category_catalogue"].strip() in ("giorgi2026_candidate", "giorgi2026_validation_object")
+        ),
+        "l2": len(new_l2),
+        "l2New": rc.count("not_reported_before"),
+        "l2Tracklets": rc.count("first_orbit_of_reported_tracklets"),
+        "l2OtherLists": rc.count("also_in_other_search"),
+        "l1": sum(1 for r in s1_rows if r["evidence_level"].strip() == "L1"),
+    }
+    # Numbers printed in the manuscript (version 2): abstract, Table 2 and Table 3.
+    expected = {
+        "entries": 2230, "distinctObjects": 2175, "entriesWithoutOrbit": 29,
+        "designated": 1253, "otherLists": 143, "tracklets": 369, "unmatched": 410,
+        "paper1Candidates": 7, "l2": 126, "l2New": 34, "l2Tracklets": 76, "l2OtherLists": 16, "l1": 474,
+    }
+    assert out == expected, f"Catalogue counts differ from the manuscript: {out} != {expected}"
+    return out
+
+
 def build_tnos() -> dict[str, Any]:
     s1_path = EXO_DIR / "zenodo" / "Table_S1_catalogue.csv"
     s2_path = EXO_DIR / "zenodo" / "Table_S2_new_objects_L2.csv"
@@ -645,13 +720,17 @@ def build_tnos() -> dict[str, Any]:
         # Discovery status bucket (used for default color mode & filters)
         ev = r["evidence_level"].strip()
         cat = r["category_catalogue"].strip()
+        # Buckets follow the manuscript: the 126 L2 objects of this work are split by
+        # report class (N: reported nowhere before, T: first orbit of reported isolated
+        # tracklets, O: also in a candidate list of another search); the seven candidates
+        # of Paper I (Giorgi 2026) are kept apart and are not counted as new.
         if r["is_new_l2"] == "True":
-            status = "l2_new"
-        elif ev == "L2":
-            status = "l2_prev"  # Giorgi 2026 L2 candidates (FMG0001-FMG0006)
+            status = L2_STATUS_BY_REPORT_CLASS[r["report_class"].strip()]
+        elif cat in ("giorgi2026_candidate", "giorgi2026_validation_object"):
+            status = "paper1"
         elif ev == "L1":
             status = "l1"
-        elif cat in ("known", "giorgi2026_validation_object"):
+        elif cat == "known":
             status = "known"
         elif cat == "other_search":
             status = "other_search"
@@ -660,6 +739,13 @@ def build_tnos() -> dict[str, Any]:
 
         # Coarse dynamical class bucket for clean coloring
         raw_dyn = r["dyn_class"].strip()
+        dyn_note = ""
+        q_s1 = ffloat(r.get("q_au"))
+        if raw_dyn == "Scattering" and q_s1 is not None and q_s1 > 45.0:
+            # Table 4 of the manuscript: perihelion beyond 45 au, listed as Detached with a
+            # dagger; the fixed 10-Myr classification rule gives "scattering".
+            raw_dyn = "Detached"
+            dyn_note = DETACHED_DAGGER_NOTE
         if raw_dyn.startswith("Resonant"):
             dyn_group = "Resonant"
         elif raw_dyn in ("Cold Classical", "Hot Classical", "Detached", "Scattering"):
@@ -754,6 +840,8 @@ def build_tnos() -> dict[str, Any]:
             item["ev"] = ev
         if raw_dyn:
             item["dyn"] = raw_dyn
+        if dyn_note:
+            item["dynNote"] = dyn_note
         if r["report_class"].strip():
             item["rc"] = r["report_class"].strip()
         if r["region"].strip():
@@ -858,7 +946,7 @@ def build_tnos() -> dict[str, Any]:
         tnos.append(item)
 
     # Sort so notable L2 discoveries come first, then L1, then known (good draw order & search ranking)
-    st_rank = {"l2_new": 0, "l2_prev": 1, "l1": 2, "known": 3, "other_search": 4, "itf_unmatched": 5}
+    st_rank = {"l2_n": 0, "l2_t": 1, "l2_o": 2, "paper1": 3, "l1": 4, "known": 5, "other_search": 6, "itf_unmatched": 7}
     tnos.sort(key=lambda x: (st_rank.get(x["st"], 9), x.get("H", 99.0), x["id"]))
 
     oop_errors.sort(reverse=True)
@@ -874,6 +962,9 @@ def build_tnos() -> dict[str, Any]:
     print(f"  Status counts: {status_counts}")
     print(f"  Audit Rule 1 failed (hidden by default): {audit_fail}")
 
+    paper = paper_counts(s1_rows)
+    print(f"  Catalogue counts as in the manuscript: {paper}")
+
     return {
         "meta": {
             "catalogueVersion": "1.0",
@@ -883,7 +974,8 @@ def build_tnos() -> dict[str, Any]:
             "distinctWithOrbits": len(tnos),
             "auditFailedCount": audit_fail,
             "statusCounts": status_counts,
-            "source": "Giorgi et al. (2026) Trans-Neptunian Object Catalogue (NSC DR2, HSC-SSP PDR3, DECaPS2)",
+            "paper": paper,
+            "source": "Giorgi (2026), catalogue of trans-Neptunian objects from NSC DR2, DECaPS2, HSC-SSP PDR3 Wide and Mosaic3 (Table S1, version 1.0)",
         },
         "tnos": tnos,
     }
@@ -891,19 +983,23 @@ def build_tnos() -> dict[str, Any]:
 
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    print("1) Writing planets.json...")
-    planets = build_planets()
-    (OUT_DIR / "planets.json").write_text(json.dumps(planets, separators=(",", ":")), encoding="utf-8")
+    # --tnos-only rebuilds tnos.json from the catalogue tables and leaves planets.json and
+    # dwarfs.json (fetched from the JPL Small-Body Database) as they are.
+    tnos_only = "--tnos-only" in sys.argv[1:]
+    if not tnos_only:
+        print("1) Writing planets.json...")
+        planets = build_planets()
+        (OUT_DIR / "planets.json").write_text(json.dumps(planets, separators=(",", ":")), encoding="utf-8")
 
-    print("2) Fetching & writing dwarfs.json (15 dwarf planets via JPL SBDB)...")
-    dwarfs = build_dwarfs()
-    (OUT_DIR / "dwarfs.json").write_text(json.dumps(dwarfs, separators=(",", ":")), encoding="utf-8")
+        print("2) Fetching & writing dwarfs.json (15 dwarf planets via JPL SBDB)...")
+        dwarfs = build_dwarfs()
+        (OUT_DIR / "dwarfs.json").write_text(json.dumps(dwarfs, separators=(",", ":")), encoding="utf-8")
 
     print("3) Compiling & writing tnos.json...")
     tnos = build_tnos()
     (OUT_DIR / "tnos.json").write_text(json.dumps(tnos, separators=(",", ":")), encoding="utf-8")
 
-    for fn in ("planets.json", "dwarfs.json", "tnos.json"):
+    for fn in (("tnos.json",) if tnos_only else ("planets.json", "dwarfs.json", "tnos.json")):
         sz = (OUT_DIR / fn).stat().st_size
         print(f"  -> {fn}: {sz / 1024:.1f} KB")
 

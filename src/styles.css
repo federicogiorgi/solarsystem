@@ -819,6 +819,8 @@ input[type="range"]::-webkit-slider-thumb {
 .badge-cyan { background: rgba(56, 189, 248, 0.18); color: #bae6fd; border: 1px solid rgba(56, 189, 248, 0.42); }
 .badge-indigo { background: rgba(129, 140, 248, 0.2); color: #c7d2fe; border: 1px solid rgba(129, 140, 248, 0.4); }
 .badge-coral { background: rgba(251, 146, 60, 0.2); color: #fed7aa; border: 1px solid rgba(251, 146, 60, 0.45); }
+.badge-lime { background: rgba(163, 230, 53, 0.18); color: #d9f99d; border: 1px solid rgba(163, 230, 53, 0.42); }
+.badge-pink { background: rgba(244, 114, 182, 0.2); color: #fbcfe8; border: 1px solid rgba(244, 114, 182, 0.45); }
 .badge-rose { background: rgba(244, 63, 94, 0.2); color: #fecdd3; border: 1px solid rgba(244, 63, 94, 0.45); }
 .badge-slate { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3); }
 
@@ -1247,6 +1249,17 @@ input[type="range"]::-webkit-slider-thumb {
 .modal-stats span {
   font-size: 10px;
   color: var(--text-secondary);
+}
+
+.modal-note {
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.modal-note strong {
+  color: #e2e8f0;
 }
 
 .shortcuts-list {

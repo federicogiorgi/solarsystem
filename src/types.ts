@@ -1,6 +1,12 @@
+// Evidence level and identification of a catalogue object, in the terms of the paper:
+// l2_n / l2_t / l2_o are the 126 objects confirmed in independent archives (L2), by report
+// class (N: reported nowhere before; T: first orbit of reported isolated tracklets;
+// O: also in a candidate list of another search); paper1 are the candidates of Giorgi (2026).
 export type DiscoveryStatus =
-  | 'l2_new'
-  | 'l2_prev'
+  | 'l2_n'
+  | 'l2_t'
+  | 'l2_o'
+  | 'paper1'
   | 'l1'
   | 'known'
   | 'other_search'
@@ -125,6 +131,7 @@ export interface TnoData {
   mpc?: string;
   ev?: string;
   dyn?: string;
+  dynNote?: string;
   rc?: string;
   reg?: string;
   dsAll?: string[];
@@ -158,6 +165,23 @@ export interface TnoData {
   note?: string;
 }
 
+// Counts of the catalogue as the paper gives them (abstract, Tables 2 and 3).
+export interface PaperCounts {
+  entries: number;
+  distinctObjects: number;
+  entriesWithoutOrbit: number;
+  designated: number;
+  otherLists: number;
+  tracklets: number;
+  unmatched: number;
+  paper1Candidates: number;
+  l2: number;
+  l2New: number;
+  l2Tracklets: number;
+  l2OtherLists: number;
+  l1: number;
+}
+
 export interface TnoCatalogueMeta {
   catalogueVersion: string;
   frozenDate: string;
@@ -166,6 +190,7 @@ export interface TnoCatalogueMeta {
   distinctWithOrbits: number;
   auditFailedCount: number;
   statusCounts: Record<string, number>;
+  paper: PaperCounts;
   source: string;
 }
 

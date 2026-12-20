@@ -9,10 +9,14 @@ import {
 import {
   DATASET_COLORS,
   DYN_COLORS,
+  REPORT_CLASS_LABELS,
   STATUS_COLORS,
   STATUS_LABELS,
+  STATUS_SHORT_LABELS,
   getLegendItems,
   getTnoColorHex,
+  isConfirmedStatus,
+  isL2Status,
 } from './colors';
 import { OrbitalDiagram } from './diagram';
 import { SolarSystemScene } from './scene';
@@ -94,7 +98,27 @@ async function bootstrap(): Promise<void> {
 
   // Update subtitle & audit count
   const subtitleEl = document.getElementById('header-subtitle')!;
-  subtitleEl.textContent = `${meta.distinctWithOrbits.toLocaleString()} TNOs · ${meta.statusCounts.l2_new ?? 126} New L2 · ${meta.statusCounts.l1 ?? 474} L1 · 15 Dwarf Planets · 8 Planets`;
+  const pc = meta.paper;
+  subtitleEl.textContent = `${pc.distinctObjects.toLocaleString()} TNOs · ${pc.l2} L2 (${pc.l2New} New) · ${pc.l1} L1 · 15 Dwarf + 8 Planets`;
+
+  // About box: numbers of the catalogue as in the paper, and what is drawn
+  const setText = (id: string, text: string) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  };
+  setText('about-n-objects', pc.distinctObjects.toLocaleString());
+  setText('about-n-entries', pc.entries.toLocaleString());
+  setText('about-n-drawn', meta.distinctWithOrbits.toLocaleString());
+  setText('about-n-no-orbit', String(pc.entriesWithoutOrbit));
+  setText('about-n-l2', String(pc.l2));
+  setText('about-n-l2-new', String(pc.l2New));
+  setText('about-n-l2-t', String(pc.l2Tracklets));
+  setText('about-n-l2-o', String(pc.l2OtherLists));
+  setText('about-n-l1', String(pc.l1));
+  setText('about-n-designated', pc.designated.toLocaleString());
+  setText('about-n-paper1', String(pc.paper1Candidates));
+  const nConfirmedOrbits = tnos.filter((t) => isConfirmedStatus(t.st)).length;
+  setText('l2-orbits-count', `(${pc.l2} + ${nConfirmedOrbits - pc.l2} of Paper I)`);
   const auditCountEl = document.getElementById('audit-count-tag');
   if (auditCountEl) auditCountEl.textContent = `(${meta.auditFailedCount})`;
 
@@ -166,7 +190,7 @@ async function bootstrap(): Promise<void> {
     } else {
       const t = body.data;
       title = t.lbl;
-      const stLbl = t.st === 'l2_new' ? 'New L2' : t.st === 'l2_prev' ? 'Giorgi 2026 L2' : t.st === 'l1' ? 'L1 Cand.' : t.ds;
+      const stLbl = isConfirmedStatus(t.st) || t.st === 'l1' ? STATUS_SHORT_LABELS[t.st] : t.ds;
       sub = `${stLbl} · a=${t.a.toFixed(1)} AU · e=${t.e.toFixed(2)} · i=${t.i.toFixed(1)}°${t.H !== undefined ? ` · H=${t.H.toFixed(1)}` : ''}`;
     }
     tooltipEl.innerHTML = `<div class="tooltip-title">${esc(title)}</div><div class="tooltip-sub">${esc(sub)}</div>`;
@@ -351,13 +375,23 @@ async function bootstrap(): Promise<void> {
       const st = scene.getBodyState(body);
       const periodYr = Math.pow(t.a, 1.5);
       const statusBadgeCls =
-        t.st === 'l2_new' ? 'badge-gold' : t.st === 'l2_prev' ? 'badge-coral' : t.st === 'l1' ? 'badge-cyan' : 'badge-indigo';
+        t.st === 'l2_n'
+          ? 'badge-gold'
+          : t.st === 'l2_t'
+            ? 'badge-lime'
+            : t.st === 'l2_o'
+              ? 'badge-pink'
+              : t.st === 'paper1'
+                ? 'badge-coral'
+                : t.st === 'l1'
+                  ? 'badge-cyan'
+                  : 'badge-indigo';
       const statusBadgeLbl = STATUS_LABELS[t.st] ?? t.st;
       const dwarfObj = t.dw ? dwarfs.find((d) => d.id === t.dw) : undefined;
 
       inspBadges.innerHTML = `
         <span class="badge ${statusBadgeCls}">${esc(statusBadgeLbl)}</span>
-        ${t.dyn ? `<span class="badge badge-indigo">${esc(t.dyn)}</span>` : ''}
+        ${t.dyn ? `<span class="badge badge-indigo">${esc(t.dyn)}${t.dynNote ? '†' : ''}</span>` : ''}
         <span class="badge badge-slate">${esc(t.dsAll ? t.dsAll.join(' + ') : t.ds)}</span>
         ${!t.ok ? `<span class="badge badge-rose">Failed Audit Rule 1</span>` : ''}`;
 
@@ -391,7 +425,7 @@ async function bootstrap(): Promise<void> {
         <div class="insp-block">
           <div class="insp-block-title">Barycentric Orbital Elements (J2000)</div>
           <table class="kv-table">
-            <tr><td>Semimajor axis (a)</td><td>${fmtWithErr(t.a, t.ae, t.a >= 200 ? 1 : 3, ' AU')}</td></tr>
+            <tr><td>Semimajor axis (a)</td><td>${fmtWithErr(t.a, t.ae, t.ae !== undefined && t.ae >= 10 ? 0 : t.a >= 200 ? 1 : 3, ' AU')}</td></tr>
             <tr><td>Eccentricity (e)</td><td>${fmtWithErr(t.e, t.ee, 4)}</td></tr>
             <tr><td>Inclination (i)</td><td>${fmtWithErr(t.i, t.ie, 3, '°')}</td></tr>
             <tr><td>Perihelion (q)</td><td>${fmtWithErr(t.q, t.qe, 2, ' AU')}</td></tr>
@@ -417,9 +451,11 @@ async function bootstrap(): Promise<void> {
           <div class="insp-block-title">Survey &amp; Provenance</div>
           <table class="kv-table">
             <tr><td>Catalogue ID</td><td>${esc(t.id)}</td></tr>
-            ${t.fmg ? `<tr><td>Discovery Name</td><td>${esc(t.fmg)}</td></tr>` : ''}
-            ${t.aliases?.length ? `<tr><td>Paper 1 / Aliases</td><td>${esc(t.aliases.join(', '))}</td></tr>` : ''}
-            ${t.rc ? `<tr><td>Report Class</td><td>${esc(t.rc.replace(/_/g, ' '))}</td></tr>` : ''}
+            ${t.fmg ? `<tr><td>FMG Name</td><td>${esc(t.fmg)}</td></tr>` : ''}
+            ${t.aliases?.length ? `<tr><td>Paper I / Aliases</td><td>${esc(t.aliases.join(', '))}</td></tr>` : ''}
+            ${t.ev ? `<tr><td>Evidence Level</td><td>${esc(t.ev)}${t.ev === 'L2' ? ' · confirmed in independent archives' : t.ev === 'L1' ? ' · verified on the survey images' : t.ev === 'L0' ? ' · named, not counted' : ''}</td></tr>` : ''}
+            ${t.rc ? `<tr><td>Report Class</td><td>${esc(REPORT_CLASS_LABELS[t.rc] ?? t.rc.replace(/_/g, ' '))}</td></tr>` : ''}
+            ${t.dyn ? `<tr><td>Dynamical Class</td><td>${esc(t.dyn)}${t.dynNote ? '†' : ''}</td></tr>` : ''}
             <tr><td>Region</td><td>${esc(t.reg ?? '—')}</td></tr>
             <tr><td>Orbit Basis</td><td>${esc((t.ob ?? 'linking_only').replace(/_/g, ' '))}</td></tr>
             ${t.nd !== undefined ? `<tr><td>Detections / Nights</td><td>${t.nd}${t.nn !== undefined ? ` / ${t.nn}n` : ''}${t.ns !== undefined ? ` (${t.ns} opp)` : ''}</td></tr>` : ''}
@@ -434,6 +470,7 @@ async function bootstrap(): Promise<void> {
             <a class="ext-link" href="https://minorplanetcenter.net/db_search/show_object?object_id=${encodeURIComponent(mpcLookupName)}" target="_blank" rel="noopener">MPC DB ↗</a>
           </div>` : ''}
         </div>
+        ${t.dynNote ? `<div class="insp-block"><div class="insp-block-title">Dynamical Class</div><div class="insp-note">† ${esc(t.dynNote)}</div></div>` : ''}
         ${t.note ? `<div class="insp-block"><div class="insp-block-title">Catalogue Note</div><div class="insp-note">${esc(t.note)}</div></div>` : ''}`;
 
       if (dwarfObj) {
@@ -610,7 +647,7 @@ async function bootstrap(): Promise<void> {
   const featuredSpecs: Array<{ label: string; color: string; resolve: () => SelectableBody | null }> = [
     {
       label: 'FMG1089 · 1426 AU',
-      color: STATUS_COLORS.l2_new,
+      color: STATUS_COLORS.l2_n,
       resolve: () => {
         const idx = tnoIndexByFmg.get('FMG1089');
         return idx !== undefined ? { kind: 'tno', data: tnos[idx], index: idx } : null;
@@ -618,23 +655,23 @@ async function bootstrap(): Promise<void> {
     },
     {
       label: 'FMG1070 · 763 AU',
-      color: STATUS_COLORS.l2_new,
+      color: STATUS_COLORS.l2_n,
       resolve: () => {
         const idx = tnoIndexByFmg.get('FMG1070');
         return idx !== undefined ? { kind: 'tno', data: tnos[idx], index: idx } : null;
       },
     },
     {
-      label: 'FMG1601 · 310 km',
-      color: STATUS_COLORS.l2_new,
+      label: 'FMG1028 · 179 km',
+      color: STATUS_COLORS.l2_n,
       resolve: () => {
-        const idx = tnoIndexByFmg.get('FMG1601');
+        const idx = tnoIndexByFmg.get('FMG1028');
         return idx !== undefined ? { kind: 'tno', data: tnos[idx], index: idx } : null;
       },
     },
     {
       label: 'Enyo · FMG0001',
-      color: STATUS_COLORS.l2_prev,
+      color: STATUS_COLORS.paper1,
       resolve: () => {
         const idx = tnoIndexByFmg.get('FMG0001');
         return idx !== undefined ? { kind: 'tno', data: tnos[idx], index: idx } : null;
@@ -919,8 +956,8 @@ async function bootstrap(): Promise<void> {
         name: t.lbl,
         meta: `${t.id}${aliasNote} · a=${t.a.toFixed(1)} AU`,
         color: getTnoColorHex(t, 'status'),
-        diamond: t.st === 'l2_new' || t.st === 'l2_prev',
-        rank: t.st === 'l2_new' ? 3 : t.st === 'l2_prev' ? 4 : t.st === 'l1' ? 5 : 6,
+        diamond: isConfirmedStatus(t.st),
+        rank: t.st === 'l2_n' ? 3 : isL2Status(t.st) ? 3.5 : t.st === 'paper1' ? 4 : t.st === 'l1' ? 5 : 6,
         body: { kind: 'tno', data: t, index },
       };
     }),

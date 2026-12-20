@@ -13,7 +13,7 @@ import {
   type OrbitCache,
   type OrbitalState,
 } from './astronomy';
-import { getTnoColorHex, getTnoColorRgb } from './colors';
+import { getTnoColorHex, getTnoColorRgb, isConfirmedStatus } from './colors';
 import { createGlowTexture, createPlanetTexture, createRingTexture } from './textures';
 import type {
   DwarfData,
@@ -118,7 +118,7 @@ const TNO_FRAGMENT_SHADER = /* glsl */ `
     vec3 col = vColor;
 
     if (vShape > 0.5 && vShape < 1.5) {
-      // L2 confirmed FMG discovery: luminous 4-point diamond + bright white core
+      // L2 confirmed object: luminous 4-point diamond + bright white core
       float d = abs(uv.x) + abs(uv.y);
       float core = smoothstep(0.62, 0.14, d);
       float glow = exp(-r * r * 3.8) * 0.65;
@@ -847,10 +847,10 @@ export class SolarSystemScene {
       const t = this.tnos[i];
       this.tnoCaches.push(buildOrbitCache(t.a, t.e, t.i, t.om, t.w, t.M0, true));
 
-      // Size modulated by absolute magnitude H_V + discovery priority
+      // Size modulated by absolute magnitude H_V + evidence level
       const h = t.H ?? 7.6;
       const hFactor = Math.max(0.75, Math.min(1.65, 1.48 - (h - 4.0) * 0.11));
-      if (t.st === 'l2_new' || t.st === 'l2_prev') {
+      if (isConfirmedStatus(t.st)) {
         sizes[i] = 4.6 * hFactor;
         shapes[i] = 1.0; // diamond
       } else if (t.st === 'l1') {
@@ -891,7 +891,7 @@ export class SolarSystemScene {
     const l2Indices: number[] = [];
     for (let i = 0; i < this.tnos.length; i++) {
       const t = this.tnos[i];
-      if ((t.st === 'l2_new' || t.st === 'l2_prev') && this.tnoVisibleMask[i]) {
+      if (isConfirmedStatus(t.st) && this.tnoVisibleMask[i]) {
         l2Indices.push(i);
       }
     }
@@ -1107,7 +1107,7 @@ export class SolarSystemScene {
         } else if (f.colorMode === 'colorGR' && t.gr === undefined) {
           alphas[i] = 0.28;
         } else {
-          alphas[i] = t.st === 'l2_new' || t.st === 'l2_prev' ? 1.0 : t.st === 'l1' ? 0.96 : 0.82;
+          alphas[i] = isConfirmedStatus(t.st) ? 1.0 : t.st === 'l1' ? 0.96 : 0.82;
         }
       } else {
         alphas[i] = 0;
@@ -1500,10 +1500,10 @@ export class SolarSystemScene {
         const sx = (v.x * 0.5 + 0.5) * w;
         const sy = (-v.y * 0.5 + 0.5) * h;
         const dist = Math.hypot(sx - px, sy - py);
-        const hitR = t.st === 'l2_new' || t.st === 'l2_prev' ? 13 : 10;
+        const hitR = isConfirmedStatus(t.st) ? 13 : 10;
         if (dist <= hitR) {
-          // Slight priority for L2 discoveries if two TNOs overlap at pixel level
-          const bias = t.st === 'l2_new' || t.st === 'l2_prev' ? -1.2 : 0;
+          // Slight priority for L2 objects if two TNOs overlap at pixel level
+          const bias = isConfirmedStatus(t.st) ? -1.2 : 0;
           const score = dist + bias;
           if (score < bestScore) {
             bestScore = score;

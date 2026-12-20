@@ -1,4 +1,4 @@
-import { getTnoColorHex } from './colors';
+import { getTnoColorHex, isConfirmedStatus } from './colors';
 import type {
   ColorMode,
   DwarfData,
@@ -295,7 +295,7 @@ export class OrbitalDiagram {
       ctx.restore();
     }
 
-    // Plot visible TNOs (known first, then L1, then L2 on top so discoveries pop!)
+    // Plot visible TNOs (designated first, then L1, then L2 on top)
     this.plottedPoints = [];
     const drawOrder: number[] = [];
     for (let i = this.tnos.length - 1; i >= 0; i--) {
@@ -313,12 +313,12 @@ export class OrbitalDiagram {
       if (px < m.left || px > m.left + plotW || py < m.top || py > m.top + plotH) continue;
 
       const color = getTnoColorHex(t, this.colorMode);
-      const isL2 = t.st === 'l2_new' || t.st === 'l2_prev';
+      const isL2 = isConfirmedStatus(t.st);
       const isL1 = t.st === 'l1';
 
       ctx.fillStyle = color;
       if (isL2) {
-        // Crisp diamond for L2 confirmed discoveries
+        // Crisp diamond for L2 confirmed objects
         ctx.globalAlpha = 0.95;
         ctx.beginPath();
         ctx.moveTo(px, py - 3.6);

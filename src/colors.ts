@@ -9,22 +9,56 @@ export interface LegendItem {
 }
 
 export const STATUS_COLORS: Record<DiscoveryStatus, string> = {
-  l2_new: '#fbbf24',       // Radiant gold — new L2 confirmed FMG discoveries
-  l2_prev: '#fb923c',      // Warm coral — Giorgi 2026 L2 discoveries
-  l1: '#38bdf8',           // Electric cyan — L1 verified candidates
-  known: '#818cf8',        // Cool periwinkle — MPC designated TNOs
-  other_search: '#c084fc', // Soft violet — other survey candidate lists
-  itf_unmatched: '#5eead4',// Muted sea-teal — ITF / unconfirmed links
+  l2_n: '#fbbf24',         // Radiant gold — L2 confirmed, reported nowhere before (N)
+  l2_t: '#a3e635',         // Lime — L2 confirmed, first orbit of reported isolated tracklets (T)
+  l2_o: '#f472b6',         // Pink — L2 confirmed, also in a candidate list of another search (O)
+  paper1: '#fb923c',       // Warm coral — candidates of Paper I (Giorgi 2026), not counted as new
+  l1: '#38bdf8',           // Electric cyan — L1, verified on the survey images only
+  known: '#818cf8',        // Cool periwinkle — bodies with a Minor Planet Center designation
+  other_search: '#c084fc', // Soft violet — in a candidate list of another search, not vetted here
+  itf_unmatched: '#5eead4',// Muted sea-teal — isolated tracklets only or unmatched, not vetted
 };
 
 export const STATUS_LABELS: Record<DiscoveryStatus, string> = {
-  l2_new: 'New L2 Confirmed (FMG)',
-  l2_prev: 'Giorgi 2026 L2 (FMG)',
-  l1: 'L1 Candidates (FMG)',
-  known: 'Known MPC TNOs',
-  other_search: 'Other Search Lists',
-  itf_unmatched: 'ITF / Unmatched Links',
+  l2_n: 'L2 Confirmed · New (N)',
+  l2_t: 'L2 Confirmed · Tracklets (T)',
+  l2_o: 'L2 Confirmed · Other Lists (O)',
+  paper1: 'Paper I Candidates (Giorgi 2026)',
+  l1: 'L1 · Verified on Survey Images',
+  known: 'Designated (MPC)',
+  other_search: 'Other Lists',
+  itf_unmatched: 'Tracklets / Unmatched',
 };
+
+// Short labels for tooltips and badges
+export const STATUS_SHORT_LABELS: Record<DiscoveryStatus, string> = {
+  l2_n: 'L2 · New (N)',
+  l2_t: 'L2 · Tracklets (T)',
+  l2_o: 'L2 · Other lists (O)',
+  paper1: 'Paper I candidate',
+  l1: 'L1',
+  known: 'Designated',
+  other_search: 'Other lists',
+  itf_unmatched: 'Tracklets / unmatched',
+};
+
+// Report class of a vetted object without designation (Section 3.5 of the paper)
+export const REPORT_CLASS_LABELS: Record<string, string> = {
+  not_reported_before: 'N · reported nowhere before',
+  first_orbit_of_reported_tracklets: 'T · first orbit of reported isolated tracklets',
+  also_in_other_search: 'O · also in a candidate list of another search',
+  designated_body: 'Designated body (not counted)',
+};
+
+/** The 126 objects confirmed in independent archives (L2) in this work. */
+export function isL2Status(st: DiscoveryStatus): boolean {
+  return st === 'l2_n' || st === 'l2_t' || st === 'l2_o';
+}
+
+/** Objects drawn with the diamond marker: the L2 objects of this work and the candidates of Paper I. */
+export function isConfirmedStatus(st: DiscoveryStatus): boolean {
+  return isL2Status(st) || st === 'paper1';
+}
 
 export const DYN_COLORS: Record<DynClassGroup, string> = {
   'Cold Classical': '#38bdf8',
@@ -125,8 +159,10 @@ export function getLegendItems(mode: ColorMode): LegendItem[] {
   switch (mode) {
     case 'status':
       return [
-        { key: 'l2_new', label: STATUS_LABELS.l2_new, color: STATUS_COLORS.l2_new, shape: 'diamond', filterable: true },
-        { key: 'l2_prev', label: STATUS_LABELS.l2_prev, color: STATUS_COLORS.l2_prev, shape: 'diamond', filterable: true },
+        { key: 'l2_n', label: STATUS_LABELS.l2_n, color: STATUS_COLORS.l2_n, shape: 'diamond', filterable: true },
+        { key: 'l2_t', label: STATUS_LABELS.l2_t, color: STATUS_COLORS.l2_t, shape: 'diamond', filterable: true },
+        { key: 'l2_o', label: STATUS_LABELS.l2_o, color: STATUS_COLORS.l2_o, shape: 'diamond', filterable: true },
+        { key: 'paper1', label: STATUS_LABELS.paper1, color: STATUS_COLORS.paper1, shape: 'diamond', filterable: true },
         { key: 'l1', label: STATUS_LABELS.l1, color: STATUS_COLORS.l1, shape: 'ring', filterable: true },
         { key: 'known', label: STATUS_LABELS.known, color: STATUS_COLORS.known, shape: 'circle', filterable: true },
         { key: 'other_search', label: STATUS_LABELS.other_search, color: STATUS_COLORS.other_search, shape: 'circle', filterable: true },
@@ -150,10 +186,12 @@ export function getLegendItems(mode: ColorMode): LegendItem[] {
       }));
     case 'H':
       return [
-        { key: 'h_bright', label: 'H ≤ 4.5 (Dwarf-scale, >400 km)', color: '#fef3c7' },
-        { key: 'h_mid1', label: 'H ≈ 6.0 (Large TNO, ~200–300 km)', color: '#fbbf24' },
-        { key: 'h_mid2', label: 'H ≈ 7.5 (Mid TNO, ~100–160 km)', color: '#f0606b' },
-        { key: 'h_faint', label: 'H ≥ 9.0 (Small TNO, <80 km)', color: '#4c70c2' },
+        // Indicative diameters for geometric albedos of 0.04 to 0.20, the range used in the paper
+        { key: 'h_bright', label: 'H ≤ 4.5 (≳ 370 km)', color: '#fef3c7' },
+        { key: 'h_mid1', label: 'H ≈ 6.0 (~190–420 km)', color: '#fbbf24' },
+        { key: 'h_mid2', label: 'H ≈ 7.5 (~95–210 km)', color: '#f0606b' },
+        { key: 'h_faint', label: 'H ≥ 9.0 (≲ 105 km)', color: '#4c70c2' },
+        { key: 'h_note', label: 'Sizes for albedo 0.04–0.20, indicative', color: 'transparent' },
       ];
     case 'colorGR':
       return [

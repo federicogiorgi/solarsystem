@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Outer Solar System Explorer — Trans-Neptunian Object Catalogue</title>
-  <meta name="description" content="Interactive 3D WebGL explorer of the Sun, 8 major planets, 15 dwarf planets, and 2,128 trans-Neptunian objects (TNOs) from NSC DR2, HSC-SSP PDR3, and DECaPS2, including Enyo and 126 newly confirmed discoveries." />
+  <meta name="description" content="Interactive 3D WebGL explorer of the Sun, 8 major planets, 15 dwarf planets, and a catalogue of 2,175 trans-Neptunian objects (TNOs) from NSC DR2, DECaPS2, HSC-SSP PDR3 Wide, and Mosaic3, including 126 objects confirmed in independent archives, 34 of them reported nowhere before." />
   <meta name="theme-color" content="#03060e" />
   <link rel="canonical" href="https://federicogiorgi.github.io/solarsystem/" />
 
@@ -19,7 +19,7 @@
   <meta property="og:url" content="https://federicogiorgi.github.io/solarsystem/" />
   <meta property="og:site_name" content="Outer Solar System Explorer" />
   <meta property="og:title" content="Outer Solar System Explorer — Trans-Neptunian Object Catalogue" />
-  <meta property="og:description" content="Explore the Sun, 8 major planets, 15 dwarf planets, and 2,128 trans-Neptunian objects in interactive 3D WebGL, with real Keplerian motion, linked orbital diagrams, and 132 L2 discoveries including Enyo." />
+  <meta property="og:description" content="Explore the Sun, 8 major planets, 15 dwarf planets, and a catalogue of 2,175 trans-Neptunian objects in interactive 3D WebGL, with real Keplerian motion, linked orbital diagrams, and 126 objects confirmed in independent archives, 34 of them new." />
   <meta property="og:image" content="https://federicogiorgi.github.io/solarsystem/og-preview.jpg" />
   <meta property="og:image:secure_url" content="https://federicogiorgi.github.io/solarsystem/og-preview.jpg" />
   <meta property="og:image:type" content="image/jpeg" />
@@ -30,7 +30,7 @@
   <!-- Twitter / X Card -->
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Outer Solar System Explorer — Trans-Neptunian Object Catalogue" />
-  <meta name="twitter:description" content="Interactive 3D WebGL explorer of 2,128 trans-Neptunian objects, 15 dwarf planets, and all 8 planets with real Keplerian motion and linked orbital diagrams." />
+  <meta name="twitter:description" content="Interactive 3D WebGL explorer of a catalogue of 2,175 trans-Neptunian objects, 15 dwarf planets, and all 8 planets with real Keplerian motion and linked orbital diagrams." />
   <meta name="twitter:image" content="https://federicogiorgi.github.io/solarsystem/og-preview.jpg" />
   <meta name="twitter:image:alt" content="3D visualization of the Outer Solar System showing the Sun, planets, Kuiper Belt, and sweeping trans-Neptunian orbits" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -93,7 +93,7 @@
         <!-- Quick Jump Highlights -->
         <section class="panel-section">
           <div class="section-head">
-            <h2>Featured Worlds &amp; Discoveries</h2>
+            <h2>Featured Worlds &amp; Objects</h2>
           </div>
           <div id="highlights-grid" class="highlights-grid"></div>
         </section>
@@ -104,9 +104,9 @@
             <h2>Color TNOs By</h2>
           </div>
           <div class="color-mode-grid" id="color-mode-selector">
-            <button class="mode-btn active" data-mode="status">Discovery Status</button>
+            <button class="mode-btn active" data-mode="status">Evidence Level</button>
             <button class="mode-btn" data-mode="dynClass">Dynamical Class</button>
-            <button class="mode-btn" data-mode="dataset">Survey Dataset</button>
+            <button class="mode-btn" data-mode="dataset">Data Set</button>
             <button class="mode-btn" data-mode="H">Abs. Mag (H<sub>V</sub>)</button>
             <button class="mode-btn" data-mode="colorGR">Color (g &minus; r)</button>
           </div>
@@ -124,7 +124,7 @@
             <label class="toggle-row"><span>Known Dwarf Planets (15)</span><input type="checkbox" id="chk-dwarfs" checked /></label>
             <label class="toggle-row"><span>Dwarf Planet Orbits</span><input type="checkbox" id="chk-dwarf-orbits" checked /></label>
             <label class="toggle-row"><span>Catalogue TNOs</span><input type="checkbox" id="chk-tnos" checked /></label>
-            <label class="toggle-row"><span>L2 Discovery Orbits (132)</span><input type="checkbox" id="chk-l2-orbits" /></label>
+            <label class="toggle-row"><span>L2 Orbits <em id="l2-orbits-count">(126 + 7 of Paper I)</em></span><input type="checkbox" id="chk-l2-orbits" /></label>
             <label class="toggle-row"><span>Ecliptic AU Grid &amp; Belt</span><input type="checkbox" id="chk-grid" checked /></label>
             <label class="toggle-row"><span>Body Labels</span><input type="checkbox" id="chk-labels" checked /></label>
             <label class="toggle-row toggle-audit">
@@ -267,16 +267,28 @@
             An interactive 3D Keplerian explorer of the outer Solar System showcasing the <strong>Sun</strong>,
             all <strong>8 major planets</strong>, <strong>15 known dwarf planets &amp; major candidates</strong>
             (IAU 5 + Gonggong, Quaoar, Sedna, Orcus, Salacia, Varuna, Ixion, Varda, 2014 UZ224, and 2015 RR245),
-            and <strong>2,128 distinct trans-Neptunian objects (TNOs)</strong> with full 3D barycentric orbits
-            compiled from the frozen multi-survey catalogue (Version 1.0, 13 December 2026) spanning
-            <strong>NSC DR2</strong>, <strong>HSC-SSP PDR3 Wide</strong>, and <strong>DECaPS2</strong>.
+            and the catalogue of <strong><span id="about-n-objects">2,175</span> distinct trans-Neptunian objects (TNOs)</strong>
+            (<span id="about-n-entries">2,230</span> entries; Version 1.0, 13 December 2026) compiled from four public data sets:
+            <strong>NSC DR2</strong>, <strong>DECaPS2</strong>, <strong>HSC-SSP PDR3 Wide</strong>, and <strong>Mosaic3</strong>
+            <em>z</em>-band images (whose links consist of NSC DR2 detections and are listed under their NSC name).
           </p>
           <div class="modal-stats">
-            <div><strong class="gold">126</strong><span>New L2 Confirmed</span></div>
-            <div><strong class="coral">6</strong><span>Giorgi 2026 L2</span></div>
-            <div><strong class="cyan">474</strong><span>L1 Candidates</span></div>
-            <div><strong class="indigo">1,522</strong><span>Known / Other / ITF</span></div>
+            <div><strong class="indigo" id="about-n-designated">1,253</strong><span>Designated (MPC)</span></div>
+            <div><strong class="cyan" id="about-n-l1">474</strong><span>L1 · Verified on Survey Images</span></div>
+            <div><strong class="gold" id="about-n-l2">126</strong><span>L2 · Confirmed in Independent Archives</span></div>
+            <div><strong class="gold" id="about-n-l2-new">34</strong><span>of the L2: Reported Nowhere Before (N)</span></div>
           </div>
+          <p class="modal-note">
+            Of the <strong>126</strong> L2 objects, <strong>34</strong> are new (N), <strong id="about-n-l2-t">76</strong> are first orbits
+            for detections that others had reported only as isolated tracklets (T), and <strong id="about-n-l2-o">16</strong> are also in a
+            candidate list of another search (O). None has a designation yet: all remain candidates. The
+            <span id="about-n-paper1">7</span> candidates of Paper I (Giorgi 2026) are shown for completeness and are not counted as new.
+          </p>
+          <p class="modal-note">
+            <strong><span id="about-n-drawn">2,128</span> bodies are drawn</strong>: every catalogue entry that has an orbit
+            (all but <span id="about-n-no-orbit">29</span>), with the entries of one body merged into one point.
+            Entries whose link does not keep rule 1 after the detection audit are hidden by default.
+          </p>
           <h3>Controls &amp; Shortcuts</h3>
           <ul class="shortcuts-list">
             <li><kbd>Left Drag</kbd> Orbit camera around target</li>
@@ -293,7 +305,8 @@
           </ul>
           <p class="modal-foot">
             Planetary orbits: JPL Standish (1992) J2000 Ecliptic. Dwarf planet orbits: NASA/JPL Small-Body Database (full precision).
-            TNO orbits: Barycentric J2000 Ecliptic osculating elements propagated via two-body Keplerian motion.
+            TNO orbits: Barycentric J2000 Ecliptic osculating elements (Table S1 of the paper) propagated via two-body Keplerian motion
+            from the epoch of each orbit. The positions shown are for display: they ignore planetary perturbations after that epoch.
           </p>
         </div>
       </div>
