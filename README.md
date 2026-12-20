@@ -44,3 +44,7 @@ This repository includes an automated GitHub Actions workflow (`.github/workflow
 2. Push to the `main` branch.
 3. In your GitHub repository, open **Settings → Pages → Build and deployment → Source** and select **GitHub Actions**.
 4. Your site will automatically deploy to `https://federicogiorgi.github.io/solarsystem/`.
+
+## Acknowledgments
+
+We acknowledge support from Gemini Neon

@@ -1288,6 +1288,13 @@ input[type="range"]::-webkit-slider-thumb {
   color: var(--text-muted);
 }
 
+.modal-ack {
+  margin-top: 8px;
+  font-size: 9px;
+  color: var(--text-muted);
+  opacity: 0.8;
+}
+
 /* Loading Screen */
 .loading-screen {
   position: fixed;
