@@ -60,7 +60,7 @@
       <!-- Omni Search -->
       <div class="search-wrap">
         <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-        <input id="search-input" type="text" placeholder="Search Sun, planets, Eris, FMG1089…" autocomplete="off" spellcheck="false" />
+        <input id="search-input" type="text" placeholder="Search Sun, planets, Titan, Eris, FMG1089…" autocomplete="off" spellcheck="false" />
         <kbd class="search-kbd">/</kbd>
         <div id="search-results" class="search-dropdown hidden"></div>
       </div>
@@ -121,6 +121,7 @@
           <div class="toggle-list">
             <label class="toggle-row"><span>Major Planets (8)</span><input type="checkbox" id="chk-planets" checked /></label>
             <label class="toggle-row"><span>Planet Orbits</span><input type="checkbox" id="chk-planet-orbits" checked /></label>
+            <label class="toggle-row"><span>Major Planet Satellites <em id="satellites-count">(29)</em></span><input type="checkbox" id="chk-satellites" /></label>
             <label class="toggle-row"><span>Known Dwarf Planets (15)</span><input type="checkbox" id="chk-dwarfs" checked /></label>
             <label class="toggle-row"><span>Dwarf Planet Orbits</span><input type="checkbox" id="chk-dwarf-orbits" checked /></label>
             <label class="toggle-row"><span>Catalogue TNOs</span><input type="checkbox" id="chk-tnos" checked /></label>
@@ -230,6 +231,7 @@
           <svg id="icon-pause" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="display:none;"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
         </button>
         <select id="speed-select" class="speed-select" title="Simulation Speed">
+          <option value="0.25">6 hr / s</option>
           <option value="1">1 day / s</option>
           <option value="30">1 mo / s</option>
           <option value="365.25" selected>1 yr / s</option>
@@ -306,7 +308,9 @@
             <li><kbd>Esc</kbd> Clear selection / close modal</li>
           </ul>
           <p class="modal-foot">
-            Planetary orbits: JPL Standish (1992) J2000 Ecliptic. Dwarf planet orbits: NASA/JPL Small-Body Database (full precision).
+            Planetary orbits: JPL Standish (1992) J2000 Ecliptic. Major planet satellites: NASA/JPL Horizons J2000 Ecliptic
+            elements (displayed on a compressed planet-centric radial scale outside planetary spheres and rings).
+            Dwarf planet orbits: NASA/JPL Small-Body Database (full precision).
             TNO orbits: Barycentric J2000 Ecliptic osculating elements (Table S1 of the paper) propagated via two-body Keplerian motion
             from the epoch of each orbit. The positions shown are for display: they ignore planetary perturbations after that epoch.
           </p>

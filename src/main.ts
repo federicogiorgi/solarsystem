@@ -29,6 +29,8 @@ import type {
   PlanetData,
   PlanetsPayload,
   PlotMode,
+  SatelliteData,
+  SatellitesPayload,
   ScaleMode,
   SelectableBody,
   SunData,
@@ -67,24 +69,35 @@ function grToSwatchColor(gr: number): string {
 }
 
 async function bootstrap(): Promise<void> {
-  const [planetsRes, dwarfsRes, tnosRes] = await Promise.all([
+  const [planetsRes, satellitesRes, dwarfsRes, tnosRes] = await Promise.all([
     fetch('./data/planets.json'),
+    fetch('./data/satellites.json'),
     fetch('./data/dwarfs.json'),
     fetch('./data/tnos.json'),
   ]);
-  if (!planetsRes.ok || !dwarfsRes.ok || !tnosRes.ok) {
+  if (!planetsRes.ok || !satellitesRes.ok || !dwarfsRes.ok || !tnosRes.ok) {
     throw new Error('Failed to load solar system catalogue data.');
   }
 
   const planetsPayload: PlanetsPayload = await planetsRes.json();
+  const satellitesPayload: SatellitesPayload = await satellitesRes.json();
   const dwarfsPayload: DwarfsPayload = await dwarfsRes.json();
   const tnosPayload: TnosPayload = await tnosRes.json();
 
   const sunData: SunData = planetsPayload.sun;
   const planets: PlanetData[] = planetsPayload.planets;
+  const satellites: SatelliteData[] = satellitesPayload.satellites;
   const dwarfs: DwarfData[] = dwarfsPayload.dwarfs;
   const tnos: TnoData[] = tnosPayload.tnos;
   const meta = tnosPayload.meta;
+
+  const planetById = new Map(planets.map((p) => [p.id, p]));
+  const satellitesByPlanet = new Map<string, SatelliteData[]>();
+  for (const s of satellites) {
+    const list = satellitesByPlanet.get(s.planetId) ?? [];
+    list.push(s);
+    satellitesByPlanet.set(s.planetId, list);
+  }
 
   const tnoIndexById = new Map<string, number>();
   const tnoIndexByFmg = new Map<string, number>();
@@ -119,6 +132,7 @@ async function bootstrap(): Promise<void> {
   setText('about-n-paper1', String(pc.paper1Candidates));
   const nConfirmedOrbits = tnos.filter((t) => isConfirmedStatus(t.st)).length;
   setText('l2-orbits-count', `(${pc.l2} + ${nConfirmedOrbits - pc.l2} of Paper I)`);
+  setText('satellites-count', `(${satellites.length})`);
   const auditCountEl = document.getElementById('audit-count-tag');
   if (auditCountEl) auditCountEl.textContent = `(${meta.auditFailedCount})`;
 
@@ -142,6 +156,7 @@ async function bootstrap(): Promise<void> {
   const layerState: LayerState = {
     planets: true,
     planetOrbits: true,
+    satellites: false,
     dwarfs: true,
     dwarfOrbits: true,
     tnos: true,
@@ -170,6 +185,15 @@ async function bootstrap(): Promise<void> {
   let scene!: SolarSystemScene;
   let diagram!: OrbitalDiagram;
 
+  const chkSatellites = document.getElementById('chk-satellites') as HTMLInputElement;
+  const ensureSatellitesVisible = () => {
+    if (!layerState.satellites) {
+      layerState.satellites = true;
+      chkSatellites.checked = true;
+      scene.applyLayerVisibility();
+    }
+  };
+
   // Tooltip helper
   const showTooltip = (body: SelectableBody | null, clientX: number, clientY: number) => {
     if (!body) {
@@ -184,6 +208,11 @@ async function bootstrap(): Promise<void> {
     } else if (body.kind === 'planet') {
       title = body.data.name;
       sub = `Major Planet · a = ${body.data.a.toFixed(2)} AU · P = ${body.data.periodYr.toFixed(1)} yr`;
+    } else if (body.kind === 'satellite') {
+      const s = body.data;
+      const pStr = s.periodDays < 1 ? `${(s.periodDays * 24).toFixed(1)} hr` : s.periodDays < 10 ? `${s.periodDays.toFixed(2)} d` : `${s.periodDays.toFixed(1)} d`;
+      title = s.name;
+      sub = `${s.designation} · ${s.group} · a = ${Math.round(s.aKm).toLocaleString()} km · P = ${pStr}`;
     } else if (body.kind === 'dwarf') {
       title = body.data.name;
       sub = `${body.data.iau ? 'IAU Dwarf Planet' : 'Dwarf Candidate'} · a = ${body.data.a.toFixed(1)} AU · i = ${body.data.i.toFixed(1)}°`;
@@ -219,9 +248,24 @@ async function bootstrap(): Promise<void> {
   };
 
   const updateInspectorLiveTelemetry = (body: SelectableBody, mjd: number) => {
-    const state = scene.getBodyState(body);
     const elDate = document.getElementById('tele-date');
     if (elDate) elDate.textContent = mjdToDateString(mjd);
+
+    if (body.kind === 'satellite') {
+      const st = scene.getSatelliteState(body.data.id);
+      const elR = document.getElementById('tele-r');
+      const elV = document.getElementById('tele-v');
+      const elRp = document.getElementById('tele-rp');
+      const elNu = document.getElementById('tele-nu');
+      if (!st || !elR || !elV || !elRp || !elNu) return;
+      elR.textContent = `${Math.round(st.rKm).toLocaleString()} km`;
+      elV.textContent = `${st.speedKmS.toFixed(2)} km/s`;
+      elRp.textContent = `${st.rPlanetRadii.toFixed(1)} Rₚ`;
+      elNu.textContent = `${st.nuDeg.toFixed(1)}°`;
+      return;
+    }
+
+    const state = scene.getBodyState(body);
     const elR = document.getElementById('tele-r');
     const elV = document.getElementById('tele-v');
     const elLon = document.getElementById('tele-lon');
@@ -314,7 +358,101 @@ async function bootstrap(): Promise<void> {
             <tr><td>Axial Tilt</td><td>${p.axialTiltDeg}°</td></tr>
             <tr><td>Known Moons</td><td>${p.moons}</td></tr>
           </table>
+        </div>
+        ${(() => {
+          const pSats = satellitesByPlanet.get(p.id);
+          if (!pSats?.length) return '';
+          return `
+            <div class="insp-block">
+              <div class="section-head" style="margin-bottom:6px;">
+                <div class="insp-block-title" style="margin-bottom:0;">Satellites Overlay (${pSats.length})</div>
+                ${!layerState.satellites ? `<button class="mini-btn" id="btn-enable-sats">Show Layer</button>` : ''}
+              </div>
+              <div class="sat-pill-grid">
+                ${pSats
+                  .map(
+                    (s) =>
+                      `<button class="sat-pill" data-sat-id="${esc(s.id)}"><span class="pill-dot" style="background:${esc(s.color)}"></span><span>${esc(s.name)}</span></button>`
+                  )
+                  .join('')}
+              </div>
+            </div>`;
+        })()}`;
+
+      document.getElementById('btn-enable-sats')?.addEventListener('click', () => {
+        ensureSatellitesVisible();
+        renderInspector(body);
+      });
+      inspBody.querySelectorAll<HTMLButtonElement>('.sat-pill[data-sat-id]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const sat = satellites.find((s) => s.id === btn.dataset.satId);
+          if (!sat) return;
+          ensureSatellitesVisible();
+          scene.selectBody({ kind: 'satellite', data: sat }, true);
+        });
+      });
+    } else if (body.kind === 'satellite') {
+      const s = body.data;
+      const parent = planetById.get(s.planetId);
+      const st = scene.getSatelliteState(s.id);
+      const qKm = s.aKm * (1 - s.e);
+      const QKm = s.aKm * (1 + s.e);
+      const aRp = parent ? s.aKm / parent.radiusKm : null;
+      const periodStr =
+        s.periodDays < 1
+          ? `${(s.periodDays * 24).toFixed(2)} hr (${s.periodDays.toFixed(4)} d)`
+          : `${s.periodDays >= 100 ? s.periodDays.toFixed(1) : s.periodDays.toFixed(3)} d`;
+
+      inspBadges.innerHTML = `
+        <span class="badge badge-cyan">Natural Satellite</span>
+        <span class="badge badge-slate">${esc(s.group)}</span>
+        ${s.retrograde ? `<span class="badge badge-pink">Retrograde</span>` : ''}`;
+      inspTitle.textContent = s.name;
+      inspSubtitle.textContent = `${s.designation}${parent ? ` · Orbits ${parent.name}` : ''}${s.discovered ? ` · Discovered ${s.discovered}` : ''}`;
+      inspBody.innerHTML = `
+        ${actionButtonsHtml}
+        ${parent ? `<div class="insp-crosslink"><span>Orbits major planet <strong>${esc(parent.name)}</strong></span><button class="mini-btn active" id="btn-jump-parent">View Planet</button></div>` : ''}
+        <p class="insp-desc">${esc(s.description)}</p>
+        <div class="insp-block">
+          <div class="insp-block-title">Live Telemetry (<span id="tele-date">${esc(mjdToDateString(scene.getCurrentMjd()))}</span>)</div>
+          <div class="telemetry-grid">
+            <div class="tele-card"><span class="tele-k">Planet-centric r</span><span class="tele-v" id="tele-r">${st ? Math.round(st.rKm).toLocaleString() + ' km' : '—'}</span></div>
+            <div class="tele-card"><span class="tele-k">Orbital Speed</span><span class="tele-v" id="tele-v">${fmtNum(st?.speedKmS, 2, ' km/s')}</span></div>
+            <div class="tele-card"><span class="tele-k">Distance (R<sub>p</sub>)</span><span class="tele-v" id="tele-rp">${st ? st.rPlanetRadii.toFixed(1) + ' Rₚ' : '—'}</span></div>
+            <div class="tele-card"><span class="tele-k">True Anomaly</span><span class="tele-v" id="tele-nu">${fmtNum(st?.nuDeg, 1, '°')}</span></div>
+          </div>
+        </div>
+        <div class="insp-block">
+          <div class="insp-block-title">Planet-Centric Orbital Elements (J2000)</div>
+          <table class="kv-table">
+            <tr><td>Semimajor axis (a)</td><td>${Math.round(s.aKm).toLocaleString()} km${aRp !== null ? ` <span class="kv-err">(${aRp.toFixed(1)} Rₚ)</span>` : ''}</td></tr>
+            <tr><td>Eccentricity (e)</td><td>${s.e.toFixed(5)}</td></tr>
+            <tr><td>Incl. to Equator</td><td>${s.inclEqDeg.toFixed(2)}°</td></tr>
+            <tr><td>Ecliptic Incl. (i)</td><td>${s.i.toFixed(2)}°</td></tr>
+            <tr><td>Periapsis (q)</td><td>${Math.round(qKm).toLocaleString()} km</td></tr>
+            <tr><td>Apoapsis (Q)</td><td>${Math.round(QKm).toLocaleString()} km</td></tr>
+            <tr><td>Sidereal Period</td><td>${periodStr}</td></tr>
+            <tr><td>Orbit Direction</td><td>${s.retrograde ? 'Retrograde' : 'Prograde'}</td></tr>
+          </table>
+        </div>
+        <div class="insp-block">
+          <div class="insp-block-title">Physical &amp; Discovery Properties</div>
+          <table class="kv-table">
+            <tr><td>Mean Radius</td><td>${s.radiusKm >= 100 ? Math.round(s.radiusKm).toLocaleString() : s.radiusKm.toFixed(1)} km</td></tr>
+            <tr><td>Mean Diameter</td><td>${s.radiusKm * 2 >= 100 ? Math.round(s.radiusKm * 2).toLocaleString() : (s.radiusKm * 2).toFixed(1)} km</td></tr>
+            <tr><td>Equilibrium Shape</td><td>${s.rounded ? 'Rounded (Hydrostatic)' : 'Irregular'}</td></tr>
+            <tr><td>Discovery</td><td>${s.discovered ? `${s.discovered} · ${esc(s.discoverer)}` : esc(s.discoverer)}</td></tr>
+          </table>
+        </div>
+        <div class="insp-block">
+          <div class="insp-note">Displayed on a compressed planet-centric visual scale so satellite orbits stay clear of the parent planet and rings while preserving true 3D orbital planes, eccentricity, and sidereal periods.</div>
         </div>`;
+
+      if (parent) {
+        document.getElementById('btn-jump-parent')?.addEventListener('click', () => {
+          scene.selectBody({ kind: 'planet', data: parent }, true);
+        });
+      }
     } else if (body.kind === 'dwarf') {
       const d = body.data;
       const st = scene.getBodyState(body);
@@ -505,6 +643,8 @@ async function bootstrap(): Promise<void> {
     labelsLayer,
     sunData,
     planets,
+    satellites,
+    satellitesPayload.epochMjd,
     dwarfs,
     tnos,
     filterState,
@@ -714,11 +854,15 @@ async function bootstrap(): Promise<void> {
       layerState[key] = el.checked;
       scene.applyLayerVisibility();
       if (key === 'dwarfs') diagram.setShowDwarfs(el.checked);
+      if (key === 'satellites' && currentSelection?.kind === 'planet') {
+        renderInspector(currentSelection);
+      }
       diagram.setVisibleMask(scene.getVisibleTnoMask());
     });
   };
   bindLayerCheck('chk-planets', 'planets');
   bindLayerCheck('chk-planet-orbits', 'planetOrbits');
+  bindLayerCheck('chk-satellites', 'satellites');
   bindLayerCheck('chk-dwarfs', 'dwarfs');
   bindLayerCheck('chk-dwarf-orbits', 'dwarfOrbits');
   bindLayerCheck('chk-tnos', 'tnos');
@@ -930,6 +1074,18 @@ async function bootstrap(): Promise<void> {
       rank: 1,
       body: { kind: 'planet', data: p },
     })),
+    ...satellites.map((s): SearchEntry => {
+      const pName = planetById.get(s.planetId)?.name ?? s.planetId;
+      return {
+        searchText: `${s.name} ${s.designation} ${pName} ${s.group} moon satellite`.toLowerCase(),
+        exactTerms: [s.name.toLowerCase(), s.designation.toLowerCase(), s.id.toLowerCase()],
+        name: s.name,
+        meta: `${s.designation} · ${pName} Moon · ${Math.round(s.aKm).toLocaleString()} km`,
+        color: s.color,
+        rank: 1.5,
+        body: { kind: 'satellite', data: s },
+      };
+    }),
     ...dwarfs.map((d): SearchEntry => ({
       searchText: `${d.name} ${d.designation} ${d.dynClass} ${d.catalogueMatch ?? ''} dwarf`.toLowerCase(),
       exactTerms: [d.name.toLowerCase(), d.id.toLowerCase(), ...(d.catalogueMatch ? [d.catalogueMatch.toLowerCase()] : [])],
@@ -969,6 +1125,9 @@ async function bootstrap(): Promise<void> {
   let activeSearchIdx = 0;
 
   const chooseSearchEntry = (entry: SearchEntry) => {
+    if (entry.body.kind === 'satellite') {
+      ensureSatellitesVisible();
+    }
     if (entry.body.kind === 'tno' && !entry.body.data.ok && !filterState.includeAuditFailed) {
       filterState.includeAuditFailed = true;
       chkAudit.checked = true;

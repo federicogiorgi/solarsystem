@@ -50,6 +50,8 @@ export interface PlanetData {
   massEarth: number;
   periodYr: number;
   axialTiltDeg: number;
+  poleRaDeg?: number;
+  poleDecDeg?: number;
   moons: number;
   rings?: PlanetRingData;
   a: number;
@@ -76,6 +78,36 @@ export interface PlanetsPayload {
   reference: string;
   sun: SunData;
   planets: PlanetData[];
+}
+
+export interface SatelliteData {
+  id: string;
+  name: string;
+  designation: string;
+  planetId: string;
+  group: string;
+  rounded: boolean;
+  retrograde: boolean;
+  radiusKm: number;
+  discovered: number | null;
+  discoverer: string;
+  color: string;
+  orbitColor: string;
+  description: string;
+  aKm: number;
+  e: number;
+  i: number;
+  node: number;
+  argp: number;
+  M0: number;
+  periodDays: number;
+  inclEqDeg: number;
+}
+
+export interface SatellitesPayload {
+  epochMjd: number;
+  reference: string;
+  satellites: SatelliteData[];
 }
 
 export interface DwarfData {
@@ -202,6 +234,7 @@ export interface TnosPayload {
 export type SelectableBody =
   | { kind: 'sun'; data: SunData }
   | { kind: 'planet'; data: PlanetData }
+  | { kind: 'satellite'; data: SatelliteData }
   | { kind: 'dwarf'; data: DwarfData }
   | { kind: 'tno'; data: TnoData; index: number };
 
@@ -224,6 +257,7 @@ export interface FilterState {
 export interface LayerState {
   planets: boolean;
   planetOrbits: boolean;
+  satellites: boolean;
   dwarfs: boolean;
   dwarfOrbits: boolean;
   tnos: boolean;

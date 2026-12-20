@@ -4,7 +4,8 @@ An interactive 3D WebGL explorer of the Solar System and the trans-Neptunian bel
 
 ## What's Inside
 
-- **The Sun & 8 Major Planets** (Mercury through Neptune): procedural planetary textures, Saturn's & Uranus's rings, and JPL Standish (1992) J2000 secular Keplerian orbits.
+- **The Sun & 8 Major Planets** (Mercury through Neptune): procedural planetary textures, Saturn's & Uranus's rings oriented to their J2000 spin poles, and JPL Standish (1992) J2000 secular Keplerian orbits.
+- **Major Planet Satellites Overlay** *(off by default)*: 29 natural satellites across Earth, Mars, Jupiter, Saturn, Uranus, and Neptune (all 18 planetary-mass moons, Phobos & Deimos, plus notable inner and captured irregular moons such as Amalthea, Himalia, Pasiphae, Hyperion, Phoebe, Puck, Sycorax, Proteus, and Nereid), using NASA/JPL Horizons J2000 Ecliptic elements on an adaptive planet-centric visual radial scale.
 - **15 Known Dwarf Planets & Major Candidates**: the 5 IAU dwarf planets (Ceres, Pluto, Haumea, Makemake, Eris) plus 10 consensus candidates (Gonggong, Quaoar, Sedna, Orcus, Salacia, Varuna, Ixion, Varda, 2014 UZ224, and 2015 RR245), using full-precision NASA/JPL Small-Body Database orbits cross-linked to catalogue recoveries.
 - **A catalogue of 2,175 distinct trans-Neptunian objects (TNOs)** (2,230 entries; Version 1.0, 13 December 2026) compiled from four public data sets: **NSC DR2**, **DECaPS2**, **HSC-SSP PDR3 Wide**, and **Mosaic3** *z*-band images (whose links consist of NSC DR2 detections and are listed under their NSC name):
   - **1,253** bodies with a Minor Planet Center designation

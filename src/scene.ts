@@ -4,14 +4,19 @@ import {
   MJD_J2000,
   MJD_TODAY,
   buildOrbitCache,
+  buildSatelliteOrbitCache,
+  equatorialToEclipticThree,
   evaluateCachePosition,
   evaluateCacheState,
   evaluatePlanetState,
+  evaluateSatelliteState,
   mapRadius,
   mapVector3,
   sampleOrbitPositions,
   type OrbitCache,
   type OrbitalState,
+  type SatelliteOrbitCache,
+  type SatelliteState,
 } from './astronomy';
 import { getTnoColorHex, getTnoColorRgb, isConfirmedStatus } from './colors';
 import { createGlowTexture, createPlanetTexture, createRingTexture } from './textures';
@@ -20,6 +25,7 @@ import type {
   FilterState,
   LayerState,
   PlanetData,
+  SatelliteData,
   ScaleMode,
   SelectableBody,
   SunData,
@@ -50,12 +56,41 @@ interface DwarfNode {
   state: OrbitalState;
 }
 
+interface SatelliteNode {
+  data: SatelliteData;
+  parentPlanet: PlanetNode;
+  system: PlanetSatelliteSystem;
+  group: THREE.Group;
+  mesh: THREE.Mesh;
+  halo: THREE.Sprite;
+  orbitLine: THREE.Line;
+  orbitCache: SatelliteOrbitCache;
+  state: SatelliteState;
+  localOffset: THREE.Vector3;
+  worldPos: THREE.Vector3;
+  relSize: number;
+}
+
+interface PlanetSatelliteSystem {
+  planet: PlanetNode;
+  rootGroup: THREE.Group;
+  satellites: SatelliteNode[];
+  uFloor: number;
+  uMax: number;
+  rStart: number;
+  rOuter: number;
+  lastRStart: number;
+  lastROuter: number;
+  visibleInView: boolean;
+}
+
 interface PinnedOrbitEntry {
   key: string;
   label: string;
   color: string;
   body: SelectableBody;
-  cache: OrbitCache;
+  cache: OrbitCache | null;
+  satelliteNode: SatelliteNode | null;
   line: THREE.Line;
 }
 
@@ -193,6 +228,16 @@ const SUN_FRAGMENT_SHADER = /* glsl */ `
 const GRID_RINGS_AU = [1, 5, 10, 20, 30, 40, 50, 100, 250, 500, 1000];
 const LABELED_RINGS_AU = new Set([10, 30, 50, 100, 250, 500, 1000]);
 
+// Visual outer radius budget [Linear AU, Compressed Log] per planet so satellite systems stay inside neighboring orbits
+const PLANET_SAT_BUDGET: Record<string, [number, number]> = {
+  earth: [0.22, 1.9],
+  mars: [0.34, 2.6],
+  jupiter: [2.85, 6.2],
+  saturn: [3.5, 6.4],
+  uranus: [5.0, 6.2],
+  neptune: [5.6, 6.6],
+};
+
 export class SolarSystemScene {
   private container: HTMLElement;
   private labelsLayer: HTMLElement;
@@ -211,6 +256,8 @@ export class SolarSystemScene {
 
   private planetNodes: PlanetNode[] = [];
   private dwarfNodes: DwarfNode[] = [];
+  private satelliteSystems: PlanetSatelliteSystem[] = [];
+  private satelliteNodeById = new Map<string, SatelliteNode>();
 
   private tnos: TnoData[] = [];
   private tnoCaches: OrbitCache[] = [];
@@ -224,6 +271,7 @@ export class SolarSystemScene {
   // Groups for layer toggles
   private planetsGroup = new THREE.Group();
   private planetOrbitsGroup = new THREE.Group();
+  private satellitesGroup = new THREE.Group();
   private dwarfsGroup = new THREE.Group();
   private dwarfOrbitsGroup = new THREE.Group();
   private gridGroup = new THREE.Group();
@@ -285,6 +333,8 @@ export class SolarSystemScene {
     labelsLayer: HTMLElement,
     sunData: SunData,
     planets: PlanetData[],
+    satellites: SatelliteData[],
+    satellitesEpochMjd: number,
     dwarfs: DwarfData[],
     tnos: TnoData[],
     filterState: FilterState,
@@ -330,7 +380,7 @@ export class SolarSystemScene {
     this.controls.rotateSpeed = 0.72;
     this.controls.zoomSpeed = 1.05;
     this.controls.panSpeed = 0.75;
-    this.controls.minDistance = 0.35;
+    this.controls.minDistance = 0.16;
     this.controls.maxDistance = 4200;
     this.controls.target.set(0, 0, 0);
 
@@ -360,6 +410,10 @@ export class SolarSystemScene {
     this.scene.add(this.planetOrbitsGroup);
     this.scene.add(this.planetsGroup);
     this.buildPlanets(planets);
+
+    // Build Major Planet Satellites (off by default via layerState.satellites)
+    this.scene.add(this.satellitesGroup);
+    this.buildSatellites(satellites, satellitesEpochMjd);
 
     // Build 15 Dwarf Planets
     this.scene.add(this.dwarfOrbitsGroup);
@@ -661,8 +715,18 @@ export class SolarSystemScene {
       neptune: 0.52,
     };
 
+    const upAxis = new THREE.Vector3(0, 1, 0);
     for (const p of planets) {
       const group = new THREE.Group();
+      const tiltGroup = new THREE.Group();
+      if (p.poleRaDeg !== undefined && p.poleDecDeg !== undefined) {
+        const [px, py, pz] = equatorialToEclipticThree(p.poleRaDeg, p.poleDecDeg);
+        tiltGroup.quaternion.setFromUnitVectors(upAxis, new THREE.Vector3(px, py, pz).normalize());
+      } else {
+        tiltGroup.rotation.z = THREE.MathUtils.degToRad(p.axialTiltDeg);
+      }
+      group.add(tiltGroup);
+
       const baseR = visualSizes[p.id] ?? 0.35;
       const tex = createPlanetTexture(p.id, p.color);
       const mesh = new THREE.Mesh(
@@ -675,8 +739,7 @@ export class SolarSystemScene {
           emissiveIntensity: 0.24,
         })
       );
-      mesh.rotation.z = THREE.MathUtils.degToRad(p.axialTiltDeg);
-      group.add(mesh);
+      tiltGroup.add(mesh);
 
       // Subtle atmospheric rim halo for Earth, Saturn, Uranus, Neptune
       if (p.id === 'earth' || p.type !== 'terrestrial') {
@@ -693,7 +756,7 @@ export class SolarSystemScene {
         group.add(halo);
       }
 
-      // Planetary rings (Saturn & Uranus) with proper radial UVs
+      // Planetary rings (Saturn & Uranus) lying in the true J2000 equatorial plane
       if (p.rings) {
         const rGeom = new THREE.RingGeometry(p.rings.inner, p.rings.outer, 96);
         const pos = rGeom.attributes.position;
@@ -716,8 +779,7 @@ export class SolarSystemScene {
             depthWrite: false,
           })
         );
-        ringMesh.rotation.z = THREE.MathUtils.degToRad(p.axialTiltDeg);
-        group.add(ringMesh);
+        tiltGroup.add(ringMesh);
       }
 
       this.planetsGroup.add(group);
@@ -751,6 +813,313 @@ export class SolarSystemScene {
         state,
         baseVisualRadius: baseR,
       });
+    }
+  }
+
+  private buildSatellites(satellites: SatelliteData[], epochMjd: number): void {
+    const planetById = new Map(this.planetNodes.map((p) => [p.data.id, p]));
+    const byPlanet = new Map<string, SatelliteData[]>();
+    for (const sat of satellites) {
+      const list = byPlanet.get(sat.planetId) ?? [];
+      list.push(sat);
+      byPlanet.set(sat.planetId, list);
+    }
+
+    const haloTex = createGlowTexture('rgba(255,255,255,0.88)', 'rgba(255,255,255,0.38)', 'rgba(255,255,255,0)');
+    const sphereGeom = new THREE.SphereGeometry(1, 22, 16);
+
+    for (const [planetId, list] of byPlanet) {
+      const parent = planetById.get(planetId);
+      if (!parent) continue;
+
+      const rootGroup = new THREE.Group();
+      rootGroup.position.copy(parent.scaledPos);
+      this.satellitesGroup.add(rootGroup);
+
+      let uMin = Infinity;
+      let uMax = 0;
+      for (const sat of list) {
+        const qRp = (sat.aKm * (1 - sat.e)) / parent.data.radiusKm;
+        const QRp = (sat.aKm * (1 + sat.e)) / parent.data.radiusKm;
+        uMin = Math.min(uMin, Math.log(1 + qRp / 2.0));
+        uMax = Math.max(uMax, Math.log(1 + QRp / 2.0));
+      }
+
+      const sys: PlanetSatelliteSystem = {
+        planet: parent,
+        rootGroup,
+        satellites: [],
+        uFloor: Math.max(0, uMin - 0.14),
+        uMax: Math.max(uMin + 0.25, uMax),
+        rStart: parent.baseVisualRadius * 1.4,
+        rOuter: parent.baseVisualRadius * 3.5,
+        lastRStart: -1,
+        lastROuter: -1,
+        visibleInView: true,
+      };
+
+      for (const sat of list) {
+        const group = new THREE.Group();
+        const tex = createPlanetTexture(sat.id, sat.color);
+        const mesh = new THREE.Mesh(
+          sphereGeom,
+          new THREE.MeshStandardMaterial({
+            map: tex,
+            roughness: sat.id === 'titan' ? 0.58 : sat.id === 'enceladus' || sat.id === 'europa' ? 0.48 : 0.78,
+            metalness: 0.04,
+            emissive: new THREE.Color(sat.color),
+            emissiveIntensity: sat.rounded ? 0.34 : 0.28,
+          })
+        );
+        if (!sat.rounded) {
+          mesh.scale.set(1.22, 0.82, 0.94);
+        }
+        group.add(mesh);
+
+        const halo = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: haloTex,
+            color: new THREE.Color(sat.id === 'titan' ? '#f59e0b' : sat.orbitColor),
+            transparent: true,
+            opacity: sat.id === 'titan' ? 0.65 : sat.rounded ? 0.46 : 0.32,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        halo.scale.set(sat.id === 'titan' ? 3.8 : 3.1, sat.id === 'titan' ? 3.8 : 3.1, 1);
+        group.add(halo);
+        rootGroup.add(group);
+
+        const segs = 128;
+        const oGeom = new THREE.BufferGeometry();
+        oGeom.setAttribute('position', new THREE.BufferAttribute(new Float32Array((segs + 1) * 3), 3));
+        const orbitLine = new THREE.Line(
+          oGeom,
+          new THREE.LineBasicMaterial({
+            color: sat.orbitColor,
+            transparent: true,
+            opacity: sat.rounded ? 0.36 : 0.25,
+            depthWrite: false,
+          })
+        );
+        orbitLine.frustumCulled = false;
+        rootGroup.add(orbitLine);
+
+        const orbitCache = buildSatelliteOrbitCache(sat, epochMjd);
+        const state = evaluateSatelliteState(orbitCache, this.currentMjd, parent.data.radiusKm);
+
+        // Visual sphere radius as fraction of parent planet visual radius
+        let relSize = 0.12;
+        if (sat.id === 'moon') {
+          relSize = 0.27;
+        } else {
+          const logR = Math.log10(Math.max(4, sat.radiusKm));
+          const t = Math.max(0, Math.min(1, (logR - 0.8) / (3.45 - 0.8)));
+          relSize = 0.068 + t * 0.135;
+        }
+
+        const node: SatelliteNode = {
+          data: sat,
+          parentPlanet: parent,
+          system: sys,
+          group,
+          mesh,
+          halo,
+          orbitLine,
+          orbitCache,
+          state,
+          localOffset: new THREE.Vector3(),
+          worldPos: new THREE.Vector3(),
+          relSize,
+        };
+        sys.satellites.push(node);
+        this.satelliteNodeById.set(sat.id, node);
+      }
+
+      this.satelliteSystems.push(sys);
+    }
+  }
+
+  /** Map a planet-centric physical vector (km, Three.js coords) into compressed visual offset from parent planet */
+  private mapSatelliteLocalOffset(
+    sys: PlanetSatelliteSystem,
+    xKm: number,
+    yKm: number,
+    zKm: number,
+    out: [number, number, number]
+  ): void {
+    const rKm = Math.hypot(xKm, yKm, zKm);
+    if (rKm < 1e-6) {
+      out[0] = 0;
+      out[1] = 0;
+      out[2] = 0;
+      return;
+    }
+
+    let rScene: number;
+    if (sys.satellites.length === 1) {
+      const sat = sys.satellites[0].data;
+      const rMid = sys.rStart + (sys.rOuter - sys.rStart) * 0.85;
+      rScene = Math.max(sys.rStart * 1.04, rMid * (rKm / sat.aKm));
+    } else {
+      const rRp = rKm / sys.planet.data.radiusKm;
+      const u = Math.log(1 + rRp / 2.0);
+      const span = Math.max(0.2, sys.uMax - sys.uFloor);
+      const t = Math.max(0, (u - sys.uFloor) / span);
+      rScene = sys.rStart + t * (sys.rOuter - sys.rStart);
+    }
+
+    const scale = rScene / rKm;
+    out[0] = xKm * scale;
+    out[1] = yKm * scale;
+    out[2] = zKm * scale;
+  }
+
+  /** Sample a satellite's visual orbit curve (either in parent-local or world coordinates) */
+  private sampleSatelliteOrbit(
+    node: SatelliteNode,
+    segments: number,
+    worldSpace: boolean,
+    target: Float32Array
+  ): void {
+    const cache = node.orbitCache;
+    const sys = node.system;
+    const ox = worldSpace ? node.parentPlanet.scaledPos.x : 0;
+    const oy = worldSpace ? node.parentPlanet.scaledPos.y : 0;
+    const oz = worldSpace ? node.parentPlanet.scaledPos.z : 0;
+    const tmp = this.tmpArr3;
+
+    for (let k = 0; k <= segments; k++) {
+      const E = (k / segments) * 2 * Math.PI;
+      const xOrb = cache.aKm * (Math.cos(E) - cache.e);
+      const yOrb = cache.bSemiKm * Math.sin(E);
+      const lx = xOrb * cache.px + yOrb * cache.qx;
+      const ly = xOrb * cache.py + yOrb * cache.qy;
+      const lz = xOrb * cache.pz + yOrb * cache.qz;
+      this.mapSatelliteLocalOffset(sys, lx, ly, lz, tmp);
+      const idx = k * 3;
+      target[idx] = ox + tmp[0];
+      target[idx + 1] = oy + tmp[1];
+      target[idx + 2] = oz + tmp[2];
+    }
+  }
+
+  private hasActiveSatelliteOverlay(): boolean {
+    if (this.layerState.satellites) return true;
+    if (this.selectedBody?.kind === 'satellite') return true;
+    if (this.hoveredBody?.kind === 'satellite') return true;
+    for (const entry of this.pinnedOrbits.values()) {
+      if (entry.satelliteNode) return true;
+    }
+    return false;
+  }
+
+  /** Re-evaluate satellite Keplerian states and update their local/world positions */
+  private updateSatellitePositions(mjd: number): void {
+    if (!this.hasActiveSatelliteOverlay()) return;
+    const tmp = this.tmpArr3;
+    for (const sys of this.satelliteSystems) {
+      sys.rootGroup.position.copy(sys.planet.scaledPos);
+      const parentRadiusKm = sys.planet.data.radiusKm;
+      for (const sat of sys.satellites) {
+        sat.state = evaluateSatelliteState(sat.orbitCache, mjd, parentRadiusKm);
+        this.mapSatelliteLocalOffset(sys, sat.state.xKm, sat.state.yKm, sat.state.zKm, tmp);
+        sat.localOffset.set(tmp[0], tmp[1], tmp[2]);
+        sat.group.position.copy(sat.localOffset);
+        sat.worldPos.copy(sys.planet.scaledPos).add(sat.localOffset);
+      }
+    }
+  }
+
+  /** Recompute adaptive visual envelopes, moon scales, and orbit curves for all planet satellite systems */
+  private updateSatelliteVisualLayout(forceOrbitRebuild = false): void {
+    const showLayer = this.layerState.satellites;
+    this.satellitesGroup.visible = showLayer;
+    if (!this.hasActiveSatelliteOverlay()) return;
+
+    const camPos = this.camera.position;
+    const tmp = this.tmpArr3;
+    let anyOrbitChanged = forceOrbitRebuild;
+
+    for (const sys of this.satelliteSystems) {
+      const p = sys.planet;
+      sys.rootGroup.position.copy(p.scaledPos);
+
+      const planetScale = p.group.scale.x;
+      const ringMult = p.data.rings ? p.data.rings.outer : 1.0;
+      const rClear = planetScale * ringMult;
+      const [linBudget, logBudget] = PLANET_SAT_BUDGET[p.data.id] ?? [2.5, 5.0];
+      const budget = linBudget + (logBudget - linBudget) * this.scaleBlend;
+
+      const isTerrestrial = p.data.type === 'terrestrial';
+      const isSelectedParent =
+        this.selectedBody?.kind === 'satellite' && this.selectedBody.data.planetId === p.data.id;
+      const hiddenFar = !isSelectedParent && isTerrestrial && this.scaleBlend < 0.25 && rClear > budget * 0.92;
+      sys.visibleInView = !hiddenFar;
+      sys.rootGroup.visible = showLayer && sys.visibleInView;
+
+      const rStart = p.data.rings
+        ? rClear * 1.13 + planetScale * 0.08
+        : rClear * 1.24 + planetScale * 0.12;
+      const spreadMult =
+        p.data.id === 'earth' ? 2.4 :
+        p.data.id === 'mars' ? 2.2 :
+        p.data.id === 'jupiter' ? 7.2 :
+        8.2;
+      const rIdealOuter = rStart + planetScale * spreadMult;
+      const rOuter = Math.max(rStart + planetScale * 0.58, Math.min(rIdealOuter, budget));
+
+      sys.rStart = rStart;
+      sys.rOuter = rOuter;
+
+      const geomChanged =
+        forceOrbitRebuild ||
+        Math.abs(rStart - sys.lastRStart) > 1e-4 ||
+        Math.abs(rOuter - sys.lastROuter) > 1e-4;
+
+      if (geomChanged) {
+        sys.lastRStart = rStart;
+        sys.lastROuter = rOuter;
+        anyOrbitChanged = true;
+      }
+
+      for (const sat of sys.satellites) {
+        this.mapSatelliteLocalOffset(sys, sat.state.xKm, sat.state.yKm, sat.state.zKm, tmp);
+        sat.localOffset.set(tmp[0], tmp[1], tmp[2]);
+        sat.group.position.copy(sat.localOffset);
+        sat.worldPos.copy(p.scaledPos).add(sat.localOffset);
+
+        if (sys.rootGroup.visible) {
+          const dist = camPos.distanceTo(sat.worldPos);
+          const baseMoonR = planetScale * sat.relSize;
+          const adaptiveMoonR = Math.max(baseMoonR * 0.65, Math.min(planetScale * 0.26, dist * 0.0024));
+          const finalMoonR = Math.min(Math.max(baseMoonR, adaptiveMoonR), (rOuter - rStart) * 0.24);
+          sat.group.scale.setScalar(Math.max(0.008, finalMoonR));
+          sat.mesh.rotation.y += 0.007;
+
+          if (geomChanged) {
+            const attr = sat.orbitLine.geometry.getAttribute('position') as THREE.BufferAttribute;
+            this.sampleSatelliteOrbit(sat, 128, false, attr.array as Float32Array);
+            attr.needsUpdate = true;
+          }
+        }
+      }
+    }
+
+    if (anyOrbitChanged) {
+      if (this.selectedBody?.kind === 'satellite') {
+        this.updateSelectionVisuals(true);
+      }
+      if (this.hoveredBody?.kind === 'satellite') {
+        this.updateHoverOrbitVisual();
+      }
+      for (const entry of this.pinnedOrbits.values()) {
+        if (entry.satelliteNode) {
+          const attr = entry.line.geometry.getAttribute('position') as THREE.BufferAttribute;
+          this.sampleSatelliteOrbit(entry.satelliteNode, 256, true, attr.array as Float32Array);
+          attr.needsUpdate = true;
+        }
+      }
     }
   }
 
@@ -978,6 +1347,16 @@ export class SolarSystemScene {
       p.group.position.copy(p.scaledPos);
     }
 
+    // 1b. Major Planet Satellites
+    this.updateSatellitePositions(mjd);
+    for (const entry of this.pinnedOrbits.values()) {
+      if (entry.satelliteNode) {
+        const attr = entry.line.geometry.getAttribute('position') as THREE.BufferAttribute;
+        this.sampleSatelliteOrbit(entry.satelliteNode, 256, true, attr.array as Float32Array);
+        attr.needsUpdate = true;
+      }
+    }
+
     // 2. Dwarf Planets
     for (const d of this.dwarfNodes) {
       d.state = evaluateCacheState(d.orbitCache, dtDays, d.data.id !== 'ceres');
@@ -1005,7 +1384,10 @@ export class SolarSystemScene {
     }
     (this.tnoGeom.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
 
-    this.updateSelectionVisuals();
+    this.updateSelectionVisuals(this.selectedBody?.kind === 'satellite');
+    if (this.hoveredBody?.kind === 'satellite') {
+      this.updateHoverOrbitVisual();
+    }
   }
 
   /** Re-map existing linear coordinates when radial scale morphs */
@@ -1051,9 +1433,16 @@ export class SolarSystemScene {
     // Pinned orbits
     for (const entry of this.pinnedOrbits.values()) {
       const attr = entry.line.geometry.getAttribute('position') as THREE.BufferAttribute;
-      sampleOrbitPositions(entry.cache, 256, blend, attr.array as Float32Array);
+      if (entry.satelliteNode) {
+        this.sampleSatelliteOrbit(entry.satelliteNode, 256, true, attr.array as Float32Array);
+      } else if (entry.cache) {
+        sampleOrbitPositions(entry.cache, 256, blend, attr.array as Float32Array);
+      }
       attr.needsUpdate = true;
     }
+
+    // Major planet satellites follow parent planets cleanly across scale morph
+    this.updateSatelliteVisualLayout(true);
 
     // L2 overlay if visible
     if (this.layerState.l2Orbits) {
@@ -1132,11 +1521,20 @@ export class SolarSystemScene {
   public applyLayerVisibility(): void {
     this.planetsGroup.visible = this.layerState.planets;
     this.planetOrbitsGroup.visible = this.layerState.planetOrbits;
+    this.satellitesGroup.visible = this.layerState.satellites;
     this.dwarfsGroup.visible = this.layerState.dwarfs;
     this.dwarfOrbitsGroup.visible = this.layerState.dwarfOrbits;
     this.tnoPoints.visible = this.layerState.tnos;
     this.gridGroup.visible = this.layerState.grid;
     this.labelsLayer.style.display = this.layerState.labels ? 'block' : 'none';
+
+    if (this.layerState.satellites) {
+      this.updateSatellitePositions(this.currentMjd);
+      this.updateSatelliteVisualLayout(true);
+    } else if (this.hoveredBody?.kind === 'satellite') {
+      this.hoveredBody = null;
+      this.updateHoverOrbitVisual();
+    }
 
     if (this.layerState.l2Orbits) {
       this.buildOrUpdateL2Orbits();
@@ -1190,6 +1588,10 @@ export class SolarSystemScene {
       const n = this.planetNodes.find((p) => p.data.id === body.data.id);
       return n ? target.copy(n.scaledPos) : target.set(0, 0, 0);
     }
+    if (body.kind === 'satellite') {
+      const n = this.satelliteNodeById.get(body.data.id);
+      return n ? target.copy(n.worldPos) : target.set(0, 0, 0);
+    }
     if (body.kind === 'dwarf') {
       const n = this.dwarfNodes.find((d) => d.data.id === body.data.id);
       return n ? target.copy(n.scaledPos) : target.set(0, 0, 0);
@@ -1199,7 +1601,7 @@ export class SolarSystemScene {
   }
 
   public getBodyState(body: SelectableBody): OrbitalState | null {
-    if (body.kind === 'sun') return null;
+    if (body.kind === 'sun' || body.kind === 'satellite') return null;
     if (body.kind === 'planet') {
       const n = this.planetNodes.find((p) => p.data.id === body.data.id);
       return n ? n.state : null;
@@ -1211,8 +1613,14 @@ export class SolarSystemScene {
     return evaluateCacheState(this.tnoCaches[body.index], this.currentMjd - MJD_J2000, true);
   }
 
+  public getSatelliteState(satId: string): SatelliteState | null {
+    const node = this.satelliteNodeById.get(satId);
+    if (!node) return null;
+    return evaluateSatelliteState(node.orbitCache, this.currentMjd, node.parentPlanet.data.radiusKm);
+  }
+
   private getBodyOrbitCache(body: SelectableBody): OrbitCache | null {
-    if (body.kind === 'sun') return null;
+    if (body.kind === 'sun' || body.kind === 'satellite') return null;
     if (body.kind === 'planet') {
       return this.planetNodes.find((p) => p.data.id === body.data.id)?.orbitCache ?? null;
     }
@@ -1225,6 +1633,7 @@ export class SolarSystemScene {
   private getBodyHighlightColor(body: SelectableBody): string {
     if (body.kind === 'sun') return '#fbbf24';
     if (body.kind === 'planet') return body.data.orbitColor;
+    if (body.kind === 'satellite') return body.data.orbitColor;
     if (body.kind === 'dwarf') return body.data.orbitColor;
     return getTnoColorHex(body.data, this.filterState.colorMode);
   }
@@ -1257,12 +1666,42 @@ export class SolarSystemScene {
   }
 
   public focusBody(body: SelectableBody): void {
+    if (body.kind === 'satellite') {
+      this.updateSatellitePositions(this.currentMjd);
+      this.updateSatelliteVisualLayout(true);
+      const satNode = this.satelliteNodeById.get(body.data.id);
+      const pos = this.getBodyScaledPosition(body, new THREE.Vector3());
+      const offsetLen = satNode ? satNode.localOffset.length() : 0.8;
+      const dist = Math.max(0.55, Math.min(5.2, offsetLen * 2.4));
+      const radialDir =
+        satNode && satNode.localOffset.lengthSq() > 1e-6
+          ? satNode.localOffset.clone().normalize()
+          : new THREE.Vector3(0.7, 0.4, 0.7).normalize();
+      const camOffset = new THREE.Vector3(
+        radialDir.x * 0.6 + 0.35,
+        0.55,
+        radialDir.z * 0.6 + 0.35
+      )
+        .normalize()
+        .multiplyScalar(dist);
+      this.startCameraAnimation(pos.clone().add(camOffset), pos, 0.85);
+      return;
+    }
+
     const pos = this.getBodyScaledPosition(body, new THREE.Vector3());
     let dist = 16;
     if (body.kind === 'sun') {
       dist = this.targetScaleMode === 'compressed' ? 35 : 8;
     } else if (body.kind === 'planet') {
       dist = Math.max(3.5, Math.min(28, body.data.a * 0.65));
+      if (this.layerState.satellites && this.targetScaleMode === 'linear') {
+        dist =
+          body.data.id === 'earth'
+            ? 0.9
+            : body.data.id === 'mars'
+              ? 1.1
+              : Math.min(dist, 9.5);
+      }
       if (this.targetScaleMode === 'compressed') dist = 14;
     } else if (body.kind === 'dwarf') {
       dist = Math.max(12, Math.min(48, pos.length() * 0.35));
@@ -1325,17 +1764,32 @@ export class SolarSystemScene {
       this.pinnedOrbits.delete(key);
       return false;
     }
+    const color = this.getBodyHighlightColor(body);
+    const label = body.kind === 'tno' ? body.data.lbl : body.data.name;
+
+    if (body.kind === 'satellite') {
+      const satNode = this.satelliteNodeById.get(body.data.id);
+      if (!satNode) return false;
+      this.updateSatellitePositions(this.currentMjd);
+      this.updateSatelliteVisualLayout(true);
+      const line = this.createDynamicOrbitLine(color, 0.85);
+      const attr = line.geometry.getAttribute('position') as THREE.BufferAttribute;
+      this.sampleSatelliteOrbit(satNode, 256, true, attr.array as Float32Array);
+      attr.needsUpdate = true;
+      this.pinnedGroup.add(line);
+      this.pinnedOrbits.set(key, { key, label, color, body, cache: null, satelliteNode: satNode, line });
+      return true;
+    }
+
     const cache = this.getBodyOrbitCache(body);
     if (!cache) return false;
-    const color = this.getBodyHighlightColor(body);
     const line = this.createDynamicOrbitLine(color, 0.72);
     const attr = line.geometry.getAttribute('position') as THREE.BufferAttribute;
     sampleOrbitPositions(cache, 256, this.scaleBlend, attr.array as Float32Array);
     attr.needsUpdate = true;
     this.pinnedGroup.add(line);
 
-    const label = body.kind === 'tno' ? body.data.lbl : body.data.name;
-    this.pinnedOrbits.set(key, { key, label, color, body, cache, line });
+    this.pinnedOrbits.set(key, { key, label, color, body, cache, satelliteNode: null, line });
     return true;
   }
 
@@ -1375,6 +1829,34 @@ export class SolarSystemScene {
     const pos = this.getBodyScaledPosition(body, this.tmpVec3);
     this.selectedReticle.visible = true;
     this.selectedReticle.position.copy(pos);
+
+    if (body.kind === 'satellite') {
+      const satNode = this.satelliteNodeById.get(body.data.id);
+      if (satNode) {
+        if (rebuildOrbit) {
+          const attr = this.selectedOrbitLine.geometry.getAttribute('position') as THREE.BufferAttribute;
+          this.sampleSatelliteOrbit(satNode, 256, true, attr.array as Float32Array);
+          attr.needsUpdate = true;
+          (this.selectedOrbitLine.material as THREE.LineBasicMaterial).color.set(this.getBodyHighlightColor(body));
+        }
+        this.selectedOrbitLine.visible = true;
+
+        // Periapsis & apoapsis markers around parent planet
+        const c = satNode.orbitCache;
+        const pPos = satNode.parentPlanet.scaledPos;
+        const qKm = c.aKm * (1 - c.e);
+        const QKm = c.aKm * (1 + c.e);
+        this.mapSatelliteLocalOffset(satNode.system, qKm * c.px, qKm * c.py, qKm * c.pz, this.tmpArr3);
+        this.periMarker.position.set(pPos.x + this.tmpArr3[0], pPos.y + this.tmpArr3[1], pPos.z + this.tmpArr3[2]);
+        this.periMarker.visible = true;
+
+        this.mapSatelliteLocalOffset(satNode.system, -QKm * c.px, -QKm * c.py, -QKm * c.pz, this.tmpArr3);
+        this.aphMarker.position.set(pPos.x + this.tmpArr3[0], pPos.y + this.tmpArr3[1], pPos.z + this.tmpArr3[2]);
+        this.aphMarker.visible = true;
+        this.selectedDropLine.visible = false;
+      }
+      return;
+    }
 
     const cache = this.getBodyOrbitCache(body);
     if (cache) {
@@ -1430,6 +1912,20 @@ export class SolarSystemScene {
     this.hoverReticle.position.copy(pos);
     this.hoverReticle.visible = true;
 
+    if (body.kind === 'satellite') {
+      const satNode = this.satelliteNodeById.get(body.data.id);
+      if (satNode) {
+        const attr = this.hoverOrbitLine.geometry.getAttribute('position') as THREE.BufferAttribute;
+        this.sampleSatelliteOrbit(satNode, 256, true, attr.array as Float32Array);
+        attr.needsUpdate = true;
+        (this.hoverOrbitLine.material as THREE.LineBasicMaterial).color.set(this.getBodyHighlightColor(body));
+        this.hoverOrbitLine.visible = true;
+      } else {
+        this.hoverOrbitLine.visible = false;
+      }
+      return;
+    }
+
     const cache = this.getBodyOrbitCache(body);
     if (cache) {
       const attr = this.hoverOrbitLine.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -1476,6 +1972,16 @@ export class SolarSystemScene {
     if (this.layerState.planets) {
       for (const p of this.planetNodes) {
         testCandidate(p.scaledPos, 18, -3, { kind: 'planet', data: p.data });
+      }
+    }
+
+    // Major planet satellites
+    if (this.layerState.satellites) {
+      for (const sys of this.satelliteSystems) {
+        if (!sys.rootGroup.visible) continue;
+        for (const sat of sys.satellites) {
+          testCandidate(sat.worldPos, 13, -2.5, { kind: 'satellite', data: sat.data });
+        }
       }
     }
 
@@ -1604,6 +2110,9 @@ export class SolarSystemScene {
       p.mesh.rotation.y += 0.004;
     }
 
+    // Major Planet Satellites (adaptive envelope around each parent planet)
+    this.updateSatelliteVisualLayout(false);
+
     // 15 Dwarf planets
     for (const d of this.dwarfNodes) {
       const dist = camPos.distanceTo(d.scaledPos);
@@ -1615,19 +2124,19 @@ export class SolarSystemScene {
     // Selection & hover reticles + peri/aph markers
     if (this.selectedReticle.visible) {
       const dist = camPos.distanceTo(this.selectedReticle.position);
-      const rScale = Math.max(0.55, dist * 0.045) * (1 + Math.sin(elapsedSec * 4.2) * 0.12);
+      const rScale = Math.max(0.06, dist * 0.045) * (1 + Math.sin(elapsedSec * 4.2) * 0.12);
       this.selectedReticle.scale.set(rScale, rScale, 1);
     }
     if (this.hoverReticle.visible) {
       const dist = camPos.distanceTo(this.hoverReticle.position);
-      const rScale = Math.max(0.45, dist * 0.036);
+      const rScale = Math.max(0.05, dist * 0.036);
       this.hoverReticle.scale.set(rScale, rScale, 1);
     }
     if (this.periMarker.visible) {
       const dp = camPos.distanceTo(this.periMarker.position);
-      this.periMarker.scale.setScalar(Math.max(0.16, dp * 0.0055));
+      this.periMarker.scale.setScalar(Math.max(0.025, dp * 0.0055));
       const da = camPos.distanceTo(this.aphMarker.position);
-      this.aphMarker.scale.setScalar(Math.max(0.16, da * 0.0055));
+      this.aphMarker.scale.setScalar(Math.max(0.025, da * 0.0055));
     }
   }
 
@@ -1709,6 +2218,23 @@ export class SolarSystemScene {
         const p = this.planetNodes[i];
         if (p.data.type === 'terrestrial' && camDist > 95 && this.scaleBlend < 0.3) continue;
         placeLabel(`p:${p.data.id}`, p.data.name, p.scaledPos, 'lbl-planet', -14, false);
+      }
+    }
+
+    // 4b. Major Planet Satellites (shown when close to parent planet; major/rounded moons prioritized)
+    if (this.layerState.satellites) {
+      for (const sys of this.satelliteSystems) {
+        if (!sys.rootGroup.visible) continue;
+        const camDistToPlanet = this.camera.position.distanceTo(sys.planet.scaledPos);
+        if (camDistToPlanet > Math.max(14, sys.rOuter * 11.5)) continue;
+        for (const sat of sys.satellites) {
+          if (!sat.data.rounded) continue;
+          placeLabel(`sat:${sat.data.id}`, sat.data.name, sat.worldPos, 'lbl-sat-major', -11, false);
+        }
+        for (const sat of sys.satellites) {
+          if (sat.data.rounded) continue;
+          placeLabel(`sat:${sat.data.id}`, sat.data.name, sat.worldPos, 'lbl-sat', -10, false);
+        }
       }
     }
 

@@ -148,8 +148,128 @@ export function createPlanetTexture(planetId: string, baseHex: string): THREE.Ca
       ctx.ellipse(rand() * w, rand() * h, 40 + rand() * 90, 4 + rand() * 10, 0.08, 0, Math.PI * 2);
       ctx.fill();
     }
+  } else if (planetId === 'io') {
+    // Sulfurous volcanic yellow/orange surface with dark volcanic calderas
+    ctx.fillStyle = '#e8c958';
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 85; i++) {
+      const r = 6 + rand() * 34;
+      const palette = ['rgba(249,224,118,0.45)', 'rgba(217,119,36,0.34)', 'rgba(254,249,195,0.32)', 'rgba(130,68,26,0.28)'];
+      ctx.fillStyle = palette[Math.floor(rand() * palette.length)];
+      ctx.beginPath();
+      ctx.arc(rand() * w, rand() * h, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 0; i < 18; i++) {
+      const cx = rand() * w;
+      const cy = h * (0.15 + rand() * 0.7);
+      ctx.fillStyle = 'rgba(42,26,18,0.72)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 2 + rand() * 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (planetId === 'europa') {
+    // Bright icy crust laced with reddish-brown tectonic lineae
+    ctx.fillStyle = '#e8dfd1';
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 45; i++) {
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.22)' : 'rgba(182,144,108,0.16)';
+      ctx.beginPath();
+      ctx.ellipse(rand() * w, rand() * h, 14 + rand() * 40, 8 + rand() * 24, rand() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i < 42; i++) {
+      ctx.strokeStyle = 'rgba(154,94,62,0.38)';
+      ctx.beginPath();
+      const x0 = rand() * w;
+      const y0 = rand() * h;
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(x0 + (rand() - 0.5) * 140, y0 + (rand() - 0.5) * 80, x0 + (rand() - 0.5) * 200, y0 + (rand() - 0.5) * 100);
+      ctx.stroke();
+    }
+  } else if (planetId === 'titan') {
+    // Golden-amber banded nitrogen-methane atmospheric haze
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0.0, '#b57b2a');
+    g.addColorStop(0.22, '#df9e43');
+    g.addColorStop(0.50, '#efb95f');
+    g.addColorStop(0.78, '#d9963c');
+    g.addColorStop(1.0, '#9e6a23');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 55; i++) {
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(255,232,175,0.12)' : 'rgba(120,72,18,0.12)';
+      ctx.fillRect(0, rand() * h, w, 2 + rand() * 6);
+    }
+  } else if (planetId === 'enceladus') {
+    // Brilliant fresh water ice with subtle cyan south-polar tiger stripes
+    ctx.fillStyle = '#eef4fa';
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 55; i++) {
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.28)' : 'rgba(148,184,218,0.14)';
+      ctx.beginPath();
+      ctx.arc(rand() * w, rand() * h, 4 + rand() * 18, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(56,189,248,0.55)';
+    ctx.lineWidth = 1.6;
+    for (let i = 0; i < 4; i++) {
+      const y = h * (0.82 + i * 0.035);
+      ctx.beginPath();
+      ctx.moveTo(w * 0.25, y);
+      ctx.lineTo(w * 0.75, y + (rand() - 0.5) * 8);
+      ctx.stroke();
+    }
+  } else if (planetId === 'iapetus') {
+    // Dramatic two-toned hemisphere dichotomy (Cassini Regio dark leading vs bright icy trailing)
+    ctx.fillStyle = '#dde3ea';
+    ctx.fillRect(0, 0, w, h);
+    const darkGrad = ctx.createRadialGradient(w * 0.32, h * 0.5, 12, w * 0.32, h * 0.5, w * 0.34);
+    darkGrad.addColorStop(0, '#3a2d24');
+    darkGrad.addColorStop(0.65, 'rgba(72,56,44,0.88)');
+    darkGrad.addColorStop(1, 'rgba(72,56,44,0)');
+    ctx.fillStyle = darkGrad;
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 80; i++) {
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.12)';
+      ctx.beginPath();
+      ctx.arc(rand() * w, rand() * h, 3 + rand() * 16, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (planetId === 'moon') {
+    // Lunar highlands with dark basaltic maria & crisp impact craters
+    ctx.fillStyle = '#cfd5dc';
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 14; i++) {
+      ctx.fillStyle = 'rgba(78,86,98,0.42)';
+      ctx.beginPath();
+      ctx.ellipse(rand() * w, h * (0.2 + rand() * 0.6), 24 + rand() * 52, 16 + rand() * 34, rand() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 0; i < 120; i++) {
+      const r = 2 + rand() * 14;
+      ctx.fillStyle = rand() > 0.45 ? 'rgba(255,255,255,0.12)' : 'rgba(30,36,46,0.18)';
+      ctx.beginPath();
+      ctx.arc(rand() * w, rand() * h, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (planetId === 'triton') {
+    // Pinkish-cream nitrogen-ice cantaloupe terrain with darker southern polar frost streaks
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0.0, '#c7b8b0');
+    g.addColorStop(0.55, '#e8d7ce');
+    g.addColorStop(1.0, '#f3e5dc');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 95; i++) {
+      ctx.fillStyle = rand() > 0.45 ? 'rgba(255,244,238,0.16)' : 'rgba(138,104,96,0.18)';
+      ctx.beginPath();
+      ctx.arc(rand() * w, rand() * h, 3 + rand() * 16, 0, Math.PI * 2);
+      ctx.fill();
+    }
   } else {
-    // Mercury / rocky / icy dwarf planet procedural mottled surface
+    // Mercury / rocky / icy dwarf planet or moon procedural mottled surface
     ctx.fillStyle = baseHex;
     ctx.fillRect(0, 0, w, h);
     for (let i = 0; i < 120; i++) {

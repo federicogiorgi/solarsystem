@@ -1,7 +1,8 @@
-import type { PlanetData } from './types';
+import type { PlanetData, SatelliteData } from './types';
 
 export const DEG2RAD = Math.PI / 180;
 export const RAD2DEG = 180 / Math.PI;
+export const EPS_J2000_RAD = 23.43929111111111 * DEG2RAD;
 export const MJD_J2000 = 51544.5; // 2000-01-01 12:00 TDB (JD 2451545.0)
 export const MJD_TODAY = 61392.0; // 2026-12-18 00:00 UTC
 
@@ -277,6 +278,131 @@ export function sampleOrbitPositions(
     arr[idx + 2] = tmp[2];
   }
   return arr;
+}
+
+/** Convert J2000 ICRF equatorial (RA, Dec in deg) to a unit vector in Three.js Y-up Ecliptic coordinates */
+export function equatorialToEclipticThree(raDeg: number, decDeg: number): [number, number, number] {
+  const ra = raDeg * DEG2RAD;
+  const dec = decDeg * DEG2RAD;
+  const xe = Math.cos(dec) * Math.cos(ra);
+  const ye = Math.cos(dec) * Math.sin(ra);
+  const ze = Math.sin(dec);
+  const c = Math.cos(EPS_J2000_RAD);
+  const s = Math.sin(EPS_J2000_RAD);
+  const eclX = xe;
+  const eclY = ye * c + ze * s;
+  const eclZ = -ye * s + ze * c;
+  // Map Ecliptic (X, Y, Z) -> Three.js (X, Z, -Y)
+  return [eclX, eclZ, -eclY];
+}
+
+export interface SatelliteOrbitCache {
+  px: number;
+  py: number;
+  pz: number;
+  qx: number;
+  qy: number;
+  qz: number;
+  /** Mean motion in radians per day */
+  nRadDay: number;
+  /** Mean anomaly at epochMjd in radians */
+  M0Rad: number;
+  /** Semimajor axis in km */
+  aKm: number;
+  /** Eccentricity */
+  e: number;
+  /** aKm * sqrt(1 - e^2) */
+  bSemiKm: number;
+  /** Epoch MJD of M0 */
+  epochMjd: number;
+  /** Effective planet GM in km^3 / s^2 consistent with (aKm, periodDays) */
+  gmEffKm3S2: number;
+}
+
+export interface SatelliteState {
+  /** Planet-centric Three.js vector in km (Y = Ecliptic North) */
+  xKm: number;
+  yKm: number;
+  zKm: number;
+  /** Planet-centric distance in km */
+  rKm: number;
+  /** Planet-centric distance in parent planet radii */
+  rPlanetRadii: number;
+  /** Planet-centric orbital speed in km/s */
+  speedKmS: number;
+  /** True anomaly in degrees [0, 360) */
+  nuDeg: number;
+}
+
+/** Build reusable J2000 Ecliptic perifocal cache for a planetary natural satellite */
+export function buildSatelliteOrbitCache(sat: SatelliteData, epochMjd: number): SatelliteOrbitCache {
+  const inc = sat.i * DEG2RAD;
+  const om = sat.node * DEG2RAD;
+  const w = sat.argp * DEG2RAD;
+  const cO = Math.cos(om);
+  const sO = Math.sin(om);
+  const ci = Math.cos(inc);
+  const si = Math.sin(inc);
+  const cw = Math.cos(w);
+  const sw = Math.sin(w);
+
+  const pEclX = cO * cw - sO * sw * ci;
+  const pEclY = sO * cw + cO * sw * ci;
+  const pEclZ = sw * si;
+
+  const qEclX = -cO * sw - sO * cw * ci;
+  const qEclY = -sO * sw + cO * cw * ci;
+  const qEclZ = cw * si;
+
+  const nRadDay = (2 * Math.PI) / sat.periodDays;
+  const nRadSec = nRadDay / SEC_PER_DAY;
+  const gmEffKm3S2 = nRadSec * nRadSec * sat.aKm * sat.aKm * sat.aKm;
+
+  return {
+    px: pEclX,
+    py: pEclZ,
+    pz: -pEclY,
+    qx: qEclX,
+    qy: qEclZ,
+    qz: -qEclY,
+    nRadDay,
+    M0Rad: sat.M0 * DEG2RAD,
+    aKm: sat.aKm,
+    e: sat.e,
+    bSemiKm: sat.aKm * Math.sqrt(Math.max(0, 1 - sat.e * sat.e)),
+    epochMjd,
+    gmEffKm3S2,
+  };
+}
+
+/** Evaluate planet-centric kinematic state of a natural satellite at mjd */
+export function evaluateSatelliteState(
+  cache: SatelliteOrbitCache,
+  mjd: number,
+  parentRadiusKm: number
+): SatelliteState {
+  const dtDays = mjd - cache.epochMjd;
+  const M = cache.M0Rad + cache.nRadDay * dtDays;
+  const E = solveKepler(M, cache.e);
+  const xOrb = cache.aKm * (Math.cos(E) - cache.e);
+  const yOrb = cache.bSemiKm * Math.sin(E);
+
+  const xKm = xOrb * cache.px + yOrb * cache.qx;
+  const yKm = xOrb * cache.py + yOrb * cache.qy;
+  const zKm = xOrb * cache.pz + yOrb * cache.qz;
+  const rKm = Math.hypot(xKm, yKm, zKm);
+  const speedKmS = Math.sqrt(Math.max(0, cache.gmEffKm3S2 * (2 / Math.max(rKm, 1) - 1 / cache.aKm)));
+  const nuDeg = ((Math.atan2(yOrb, xOrb) * RAD2DEG) % 360 + 360) % 360;
+
+  return {
+    xKm,
+    yKm,
+    zKm,
+    rKm,
+    rPlanetRadii: rKm / Math.max(1, parentRadiusKm),
+    speedKmS,
+    nuDeg,
+  };
 }
 
 /** Convert Julian-year decimal (e.g., 2026.96) to MJD */
