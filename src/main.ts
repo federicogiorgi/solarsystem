@@ -51,6 +51,17 @@ function fmtNum(v: number | null | undefined, digits = 2, suffix = ''): string {
   return `${v.toFixed(digits)}${suffix}`;
 }
 
+const REE_SIZE_BASIS: Record<string, string> = {
+  table_s1_size: 'the catalogue diameter',
+  measured_size: 'the published diameter',
+  population_albedo: 'a diameter assumed from H and typical albedos',
+};
+
+function fmtKg(v: number): string {
+  const p = Math.floor(Math.log10(v));
+  return `${(v / 10 ** p).toFixed(1)} × 10<sup>${p}</sup>`;
+}
+
 function fmtWithErr(v: number | undefined, err: number | undefined, digits = 3, unit = ''): string {
   if (v === undefined || !Number.isFinite(v)) return '—';
   const main = v.toFixed(digits);
@@ -608,6 +619,15 @@ async function bootstrap(): Promise<void> {
             ${t.ri !== undefined ? `<tr><td>r − i Color</td><td>${t.ri.toFixed(3)} mag</td></tr>` : ''}
             ${t.rz !== undefined ? `<tr><td>r − z Color</td><td>${t.rz.toFixed(3)} mag</td></tr>` : ''}
           </table>
+        </div>
+        <div class="insp-block">
+          <div class="insp-block-title">Rare-Earth Content (Model Estimate)</div>
+          <table class="kv-table">
+            <tr><td>P(contains rare earths)</td><td>≈${(meta.ree.pContains * 100).toFixed(0)}%</td></tr>
+            <tr><td>Expected Concentration</td><td>~${meta.ree.ppm.toFixed(1)} ppm <span class="kv-err">(${meta.ree.ppm16.toFixed(1)}–${meta.ree.ppm84.toFixed(1)})</span></td></tr>
+            <tr><td>Expected Total Mass</td><td>${t.reeM ? `~${fmtKg(t.reeM[0])} kg <span class="kv-err">(${fmtKg(t.reeM[1])}–${fmtKg(t.reeM[2])})</span>` : 'no size available'}</td></tr>
+          </table>
+          <div class="insp-note">Not measured. Assumes rock of meteorite-like (CI chondrite) composition in every object, so the probability and the concentration are the same for all.${t.reeB ? ` Mass from ${REE_SIZE_BASIS[t.reeB] ?? t.reeB}.` : ''}</div>
         </div>
         <div class="insp-block">
           <div class="insp-block-title">Survey &amp; Provenance</div>

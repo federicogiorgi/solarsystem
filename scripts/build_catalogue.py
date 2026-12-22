@@ -4,7 +4,8 @@ Build static JSON datasets for the Outer Solar System Explorer from:
   1. Frozen TNO catalogue in D:/Drive/projects/exoplanets2
      (manuscript/version<N>/supp/Table_S1_catalogue.csv, Table_S2_new_objects_L2.csv,
       of the highest-numbered version folder,
-      results/120_catalogue_objects.tsv, 120_new_objects.tsv, 120_catalogue_links.tsv)
+      results/120_catalogue_objects.tsv, 120_new_objects.tsv, 120_catalogue_links.tsv,
+      results/173_rare_earth_estimate.tsv: model estimate, not a measurement)
   2. NASA JPL SBDB API (full-precision osculating elements for 15 dwarf planets)
   3. JPL Standish (1992) / SSD Table 1 J2000 orbital elements + rates for the 8 planets.
 
@@ -559,6 +560,15 @@ def build_tnos() -> dict[str, Any]:
     with open(n120_path, encoding="utf-8") as f:
         n120 = {r["catalogue_name"]: r for r in csv.DictReader(f, delimiter="\t")}
 
+    # Rare-earth content expected for chondritic rock (model; the same concentration for every object)
+    with open(EXO_DIR / "results" / "173_rare_earth_estimate.tsv", encoding="utf-8") as f:
+        ree = {r["catalogue_name"]: r for r in csv.DictReader(f, delimiter="\t")}
+    assert set(ree) == {r["catalogue_name"] for r in s1_rows}, "Rare-earth table and Table S1 differ"
+    ree_common = {tuple(r[k] for k in ("P_contains_ree", "ree_ppm_med", "ree_ppm_p16", "ree_ppm_p84"))
+                  for r in ree.values()}
+    assert len(ree_common) == 1, "Concentration is expected to be common to all objects"
+    ree_p, ree_med, ree_lo, ree_hi = (float(x) for x in ree_common.pop())
+
     # Extra fallback epoch ra/dec from 120_catalogue_links (used for NSC0001..NSC0007)
     # Also collect first_paper (exoplanets/) internal_link_id aliases for every catalogue_name
     link_radec: dict[str, tuple[float, float, float]] = {}
@@ -948,6 +958,13 @@ def build_tnos() -> dict[str, Any]:
                 item["D16"] = round(d16, 1)
                 item["D84"] = round(d84, 1)
 
+        ree_row = next((ree[x["catalogue_name"]] for x in comp_sorted
+                        if ffloat(ree[x["catalogue_name"]].get("ree_mass_kg_med")) is not None), None)
+        if ree_row:
+            item["reeM"] = [float(f"{float(ree_row[k]):.2g}")
+                            for k in ("ree_mass_kg_med", "ree_mass_kg_p16", "ree_mass_kg_p84")]
+            item["reeB"] = ree_row["size_basis"]
+
         if s2:
             if s2.get("indep_archives", "").strip():
                 item["arch"] = s2["indep_archives"].strip()
@@ -1004,6 +1021,7 @@ def build_tnos() -> dict[str, Any]:
             "auditFailedCount": audit_fail,
             "statusCounts": status_counts,
             "paper": paper,
+            "ree": {"pContains": ree_p, "ppm": ree_med, "ppm16": ree_lo, "ppm84": ree_hi},
             "source": "Giorgi (2026), catalogue of trans-Neptunian objects from NSC DR2, DECaPS2, HSC-SSP PDR3 Wide and Mosaic3 (Table S1, version 1.0)",
         },
         "tnos": tnos,

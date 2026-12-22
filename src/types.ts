@@ -194,6 +194,9 @@ export interface TnoData {
   arch?: string;
   p400?: number;
   dw?: string;
+  // Model estimate of the total rare-earth mass in kg: median, 16th and 84th percentile
+  reeM?: [number, number, number];
+  reeB?: string;
   note?: string;
 }
 
@@ -223,6 +226,7 @@ export interface TnoCatalogueMeta {
   auditFailedCount: number;
   statusCounts: Record<string, number>;
   paper: PaperCounts;
+  ree: { pContains: number; ppm: number; ppm16: number; ppm84: number };
   source: string;
 }
 
