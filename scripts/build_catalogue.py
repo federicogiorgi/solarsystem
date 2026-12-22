@@ -700,11 +700,14 @@ def build_tnos() -> dict[str, Any]:
         assert inc is not None and node is not None and argp is not None, f"Missing angles for {cn}"
 
         # Recover exact Mean Anomaly at epoch from barycentric (ra_epoch_deg, dec_epoch_deg)
-        if use_joint:
-            ra_ep = float(r["ra_epoch_deg"])
-            dec_ep = float(r["dec_epoch_deg"])
-            mjd_ep = float(n["orbit_epoch_mjd_tdb"])
-        else:
+        # Table S1 gives, for every row, the position on the listed orbit at its epoch. (The position
+        # in 120_catalogue_objects is that of the linker's own fit, which differs from the listed
+        # orbit by up to 51 arcsec for poorly constrained links; it is used only as a fallback.)
+        ra_ep = ffloat(r.get("ra_epoch_deg"))
+        dec_ep = ffloat(r.get("dec_epoch_deg"))
+        mjd_ep = ffloat(n.get("orbit_epoch_mjd_tdb")) if use_joint else ffloat(r.get("epoch_mjd_tdb"))
+        from_s1 = ra_ep is not None and dec_ep is not None and mjd_ep is not None
+        if not from_s1:
             ra_ep = ffloat(o.get("ra_epoch_deg"))
             dec_ep = ffloat(o.get("dec_epoch_deg"))
             mjd_ep = ffloat(o.get("epoch_mjd_tdb"))
@@ -730,7 +733,7 @@ def build_tnos() -> dict[str, Any]:
 
         nu_rad = math.atan2(dot(u_ecl, Q), dot(u_ecl, P))
         M_ep = nu_to_M_deg(nu_rad, e_val)
-        if use_joint:
+        if from_s1 and ffloat(r.get("mean_anomaly_deg")) is not None:
             # the position must lie on the orbit, and give the mean anomaly of Table S1
             assert oop_deg < 1e-4, f"Position of {cn} is {oop_deg * 3600:.1f} arcsec off its orbit plane"
             dM = (M_ep - float(r["mean_anomaly_deg"]) + 180.0) % 360.0 - 180.0
