@@ -664,22 +664,24 @@ def build_tnos() -> dict[str, Any]:
         n = n120.get(cn, {})
         s2 = s2_map.get(cn, {})
 
-        # Prefer joint-archive orbit when available, otherwise full-precision 120_catalogue_objects
-        use_joint = (
-            r["orbit_basis"] == "joint_with_indep_archive"
-            and n
-            and ffloat(n.get("a_au")) is not None
-            and ffloat(n.get("node_deg")) is not None
-            and ffloat(n.get("argp_deg")) is not None
-        )
+        # Objects confirmed in independent archives: the joint fit, complete. Elements at full
+        # precision from 120_new_objects (a, e, i, node, argument of perihelion); epoch, position
+        # at the epoch and mean anomaly of the same fit from Table S1. (Until 22 Dec 2026 the node,
+        # the argument of perihelion, the epoch and the position were those of the linking orbit.)
+        use_joint = r["orbit_basis"] == "joint_with_indep_archive"
 
         if use_joint:
+            assert n, f"No joint orbit in 120_new_objects for {cn}"
             a = float(n["a_au"])
             e_val = float(n["e"])
             inc = float(n["i_deg"])
             node = float(n["node_deg"])
             argp = float(n["argp_deg"])
             r_bary = ffloat(n.get("r_bary_au")) or ffloat(r.get("r_bary_au"))
+            # Table S1 and 120_new_objects must describe the same fit
+            assert abs(float(n["orbit_epoch_mjd_tdb"]) - float(r["epoch_mjd_tdb"])) < 1e-3, f"Epoch mismatch for {cn}"
+            assert abs((node - float(r["node_deg"]) + 180.0) % 360.0 - 180.0) < 2e-5, f"Node mismatch for {cn}"
+            assert abs((argp - float(r["argp_deg"]) + 180.0) % 360.0 - 180.0) < 2e-5, f"Argument of perihelion mismatch for {cn}"
         else:
             a = ffloat(o.get("a_au"))
             if a is None or a <= 0:
@@ -698,9 +700,14 @@ def build_tnos() -> dict[str, Any]:
         assert inc is not None and node is not None and argp is not None, f"Missing angles for {cn}"
 
         # Recover exact Mean Anomaly at epoch from barycentric (ra_epoch_deg, dec_epoch_deg)
-        ra_ep = ffloat(o.get("ra_epoch_deg"))
-        dec_ep = ffloat(o.get("dec_epoch_deg"))
-        mjd_ep = ffloat(o.get("epoch_mjd_tdb"))
+        if use_joint:
+            ra_ep = float(r["ra_epoch_deg"])
+            dec_ep = float(r["dec_epoch_deg"])
+            mjd_ep = float(n["orbit_epoch_mjd_tdb"])
+        else:
+            ra_ep = ffloat(o.get("ra_epoch_deg"))
+            dec_ep = ffloat(o.get("dec_epoch_deg"))
+            mjd_ep = ffloat(o.get("epoch_mjd_tdb"))
         if ra_ep is None or dec_ep is None or mjd_ep is None:
             if cn in link_radec:
                 ra_ep, dec_ep, mjd_ep = link_radec[cn]
@@ -723,6 +730,11 @@ def build_tnos() -> dict[str, Any]:
 
         nu_rad = math.atan2(dot(u_ecl, Q), dot(u_ecl, P))
         M_ep = nu_to_M_deg(nu_rad, e_val)
+        if use_joint:
+            # the position must lie on the orbit, and give the mean anomaly of Table S1
+            assert oop_deg < 1e-4, f"Position of {cn} is {oop_deg * 3600:.1f} arcsec off its orbit plane"
+            dM = (M_ep - float(r["mean_anomaly_deg"]) + 180.0) % 360.0 - 180.0
+            assert abs(dM) < 1e-2, f"Mean anomaly of {cn} differs from Table S1 by {dM:.5f} deg"
         M0 = propagate_M(M_ep, a, mjd_ep, MJD_J2000, mu=MU_BARY)
 
         # Discovery status bucket (used for default color mode & filters)
