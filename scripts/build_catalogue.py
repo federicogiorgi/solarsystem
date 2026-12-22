@@ -2,7 +2,8 @@
 """
 Build static JSON datasets for the Outer Solar System Explorer from:
   1. Frozen TNO catalogue in D:/Drive/projects/exoplanets2
-     (zenodo/Table_S1_catalogue.csv, Table_S2_new_objects_L2.csv,
+     (manuscript/version<N>/supp/Table_S1_catalogue.csv, Table_S2_new_objects_L2.csv,
+      of the highest-numbered version folder,
       results/120_catalogue_objects.tsv, 120_new_objects.tsv, 120_catalogue_links.tsv)
   2. NASA JPL SBDB API (full-precision osculating elements for 15 dwarf planets)
   3. JPL Standish (1992) / SSD Table 1 J2000 orbital elements + rates for the 8 planets.
@@ -538,8 +539,13 @@ def paper_counts(s1_rows: list[dict[str, str]]) -> dict[str, int]:
 
 
 def build_tnos() -> dict[str, Any]:
-    s1_path = EXO_DIR / "zenodo" / "Table_S1_catalogue.csv"
-    s2_path = EXO_DIR / "zenodo" / "Table_S2_new_objects_L2.csv"
+    supp_dirs = [d for d in (EXO_DIR / "manuscript").glob("version*/supp")
+                 if d.parent.name[7:].isdigit() and (d / "Table_S1_catalogue.csv").is_file()]
+    assert supp_dirs, "No manuscript/version<N>/supp/Table_S1_catalogue.csv found"
+    supp_dir = max(supp_dirs, key=lambda d: int(d.parent.name[7:]))
+    print(f"Supplementary tables from {supp_dir}")
+    s1_path = supp_dir / "Table_S1_catalogue.csv"
+    s2_path = supp_dir / "Table_S2_new_objects_L2.csv"
     c120_path = EXO_DIR / "results" / "120_catalogue_objects.tsv"
     n120_path = EXO_DIR / "results" / "120_new_objects.tsv"
     l120_path = EXO_DIR / "results" / "120_catalogue_links.tsv"
