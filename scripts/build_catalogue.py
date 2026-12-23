@@ -5,7 +5,7 @@ Build static JSON datasets for the Outer Solar System Explorer from:
      (manuscript/version<N>/supp/Table_S1_catalogue.csv, Table_S2_new_objects_L2.csv,
       of the highest-numbered version folder,
       results/120_catalogue_objects.tsv, 120_new_objects.tsv, 120_catalogue_links.tsv,
-      results/173_rare_earth_estimate.tsv, 174_element_composition.tsv: model estimates, not measurements)
+      results/173_rare_earth_estimate.tsv, 174_surface_composition.tsv: model estimates, not measurements)
   2. NASA JPL SBDB API (full-precision osculating elements for 15 dwarf planets)
   3. JPL Standish (1992) / SSD Table 1 J2000 orbital elements + rates for the 8 planets.
 
@@ -569,16 +569,11 @@ def build_tnos() -> dict[str, Any]:
     assert len(ree_common) == 1, "Concentration is expected to be common to all objects"
     ree_p, ree_med, ree_lo, ree_hi = (float(x) for x in ree_common.pop())
 
-    # Element composition of an assumed mixture of rock, organics and water ice (the same for every object)
-    with open(EXO_DIR / "results" / "174_element_composition.tsv", encoding="utf-8") as f:
-        comp_rows = list(csv.DictReader(f, delimiter="\t"))
-    composition = {
-        kind: [[r["component"]] + [round(float(r[k]), 2) for k in ("mean_pct", "p16_pct", "p84_pct")]
-               for r in comp_rows if r["kind"] == kind]
-        for kind in ("ingredient", "element")
-    }
+    # Surface composition estimated from the colours (new objects and Paper I candidates only)
+    comp_elements = ["O", "C", "Fe", "Si", "Mg", "S", "H", "Ni", "Ca", "Al", "N"]
+    with open(EXO_DIR / "results" / "174_surface_composition.tsv", encoding="utf-8") as f:
+        surface = {r["catalogue_name"]: r for r in csv.DictReader(f, delimiter="\t")}
 
-    # Extra fallback epoch ra/dec from 120_catalogue_links (used for NSC0001..NSC0007)
     # Also collect first_paper (exoplanets/) internal_link_id aliases for every catalogue_name
     link_radec: dict[str, tuple[float, float, float]] = {}
     first_paper_ids: dict[str, list[str]] = {}
@@ -974,6 +969,20 @@ def build_tnos() -> dict[str, Any]:
                             for k in ("ree_mass_kg_med", "ree_mass_kg_p16", "ree_mass_kg_p84")]
             item["reeB"] = ree_row["size_basis"]
 
+        sc = next((surface[x["catalogue_name"]] for x in comp_sorted if x["catalogue_name"] in surface), None)
+        if sc:
+            triple = lambda k, nd: [round(float(sc[f"{k}_{s}"]), nd) for s in ("pct", "p16", "p84")]
+            item["comp"] = {
+                "basis": sc["basis"],
+                "types": [round(float(sc[k]), 2) for k in ("p_bowl", "p_double_dip", "p_cliff")],
+                "mix": [triple(k, 0) for k in ("silicates", "organics", "ices")],
+                "el": [triple(k, 1) for k in comp_elements],
+            }
+            if sc["colours_used"]:
+                item["comp"]["colours"] = sc["colours_used"].split(";")
+            if ffloat(sc["family_fit_p"]) is not None and float(sc["family_fit_p"]) < 0.003:
+                item["comp"]["odd"] = 1
+
         if s2:
             if s2.get("indep_archives", "").strip():
                 item["arch"] = s2["indep_archives"].strip()
@@ -1031,7 +1040,7 @@ def build_tnos() -> dict[str, Any]:
             "statusCounts": status_counts,
             "paper": paper,
             "ree": {"pContains": ree_p, "ppm": ree_med, "ppm16": ree_lo, "ppm84": ree_hi},
-            "composition": composition,
+            "compElements": comp_elements,
             "source": "Giorgi (2026), catalogue of trans-Neptunian objects from NSC DR2, DECaPS2, HSC-SSP PDR3 Wide and Mosaic3 (Table S1, version 1.0)",
         },
         "tnos": tnos,

@@ -36,7 +36,7 @@ import type {
   SunData,
   TnoData,
   TnosPayload,
-  TnoCatalogueMeta,
+  SurfaceComposition,
 } from './types';
 
 declare const __DATA_VERSION__: string;
@@ -65,21 +65,30 @@ const ELEMENT_NAMES: Record<string, string> = {
   Ni: 'Nickel', N: 'Nitrogen', Ca: 'Calcium', Al: 'Aluminum',
 };
 
-// Shown for the objects found in this work (L2 and L1) and for the candidates of Paper I
-const NEW_OBJECT_STATUSES = new Set(['l2_n', 'l2_t', 'l2_o', 'l1', 'paper1']);
+const range = ([v, lo, hi]: [number, number, number], digits: number): string =>
+  `~${v.toFixed(digits)}% <span class="kv-err">(${lo.toFixed(digits)}–${hi.toFixed(digits)})</span>`;
 
-function compositionHtml(c: NonNullable<TnoCatalogueMeta['composition']>): string {
-  const main = c.element.filter(([el]) => el in ELEMENT_NAMES);
-  const other = 100 - main.reduce((sum, r) => sum + r[1], 0);
-  const mix = c.ingredient.map(([name, pct]) => `${Math.round(pct)}% ${name}`).join(', ');
+// Surface composition estimated from the colours (new objects and Paper I candidates)
+function compositionHtml(c: SurfaceComposition, elements: string[]): string {
+  const [bowl, dip, cliff] = c.types.map((p) => Math.round(p * 100));
+  const other = 100 - c.el.reduce((sum, r) => sum + r[0], 0);
+  const colours = c.colours?.map((x) => x.replace('-', ' − ')).join(', ');
+  const basis =
+    c.basis === 'colour'
+      ? `Estimated from the measured colors (${esc(colours)}), which give the probability of each surface type seen by JWST; the make-up of each type comes from known TNOs.${c.odd ? ' The colors of this object fit neither TNO color family well, so its estimate is less reliable.' : ''}`
+      : 'No measured color: average surface of its orbital class, so not specific to this object.';
   return `
         <div class="insp-block">
-          <div class="insp-block-title">Element Composition (Guess, % by Mass)</div>
+          <div class="insp-block-title">Surface Composition (${c.basis === 'colour' ? 'Estimated from Color' : 'No Color Measured'})</div>
           <table class="kv-table">
-            ${main.map(([el, pct, lo, hi]) => `<tr><td>${ELEMENT_NAMES[el]} (${esc(el)})</td><td>~${pct.toFixed(1)}% <span class="kv-err">(${lo.toFixed(1)}–${hi.toFixed(1)})</span></td></tr>`).join('')}
+            <tr><td>Surface Type</td><td>${bowl}% water/dust-rich<br>${dip}% CO<sub>2</sub>-rich<br>${cliff}% organic-rich</td></tr>
+            <tr><td>Silicates (Rock)</td><td>${range(c.mix[0], 0)}</td></tr>
+            <tr><td>Organics</td><td>${range(c.mix[1], 0)}</td></tr>
+            <tr><td>Ices (Water, Methanol)</td><td>${range(c.mix[2], 0)}</td></tr>
+            ${c.el.map((r, i) => `<tr><td>${ELEMENT_NAMES[elements[i]]} (${esc(elements[i])})</td><td>${range(r, 1)}</td></tr>`).join('')}
             <tr><td>All other elements</td><td>~${other.toFixed(1)}%</td></tr>
           </table>
-          <div class="insp-note">Not measured. A guess for an assumed mixture (on average ${esc(mix)}), the same for every object.</div>
+          <div class="insp-note">${basis} Surface only, by weight, with 68% ranges. An estimate, not a spectrum; CO<sub>2</sub> itself is not included in the percentages.</div>
         </div>`;
 }
 
@@ -646,7 +655,7 @@ async function bootstrap(): Promise<void> {
             ${t.rz !== undefined ? `<tr><td>r − z Color</td><td>${t.rz.toFixed(3)} mag</td></tr>` : ''}
           </table>
         </div>
-        ${NEW_OBJECT_STATUSES.has(t.st) && meta.composition ? compositionHtml(meta.composition) : ''}
+        ${t.comp && meta.compElements ? compositionHtml(t.comp, meta.compElements) : ''}
         <div class="insp-block">
           <div class="insp-block-title">Rare-Earth Content (Model Estimate)</div>
           <table class="kv-table">

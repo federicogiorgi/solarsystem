@@ -197,6 +197,7 @@ export interface TnoData {
   // Model estimate of the total rare-earth mass in kg: median, 16th and 84th percentile
   reeM?: [number, number, number];
   reeB?: string;
+  comp?: SurfaceComposition;
   note?: string;
 }
 
@@ -227,8 +228,7 @@ export interface TnoCatalogueMeta {
   statusCounts: Record<string, number>;
   paper: PaperCounts;
   ree: { pContains: number; ppm: number; ppm16: number; ppm84: number };
-  // Assumed composition: name, mean, 16th and 84th percentile (per cent by mass)
-  composition?: Record<'ingredient' | 'element', [string, number, number, number][]>;
+  compElements?: string[];
   source: string;
 }
 
@@ -270,4 +270,14 @@ export interface LayerState {
   l2Orbits: boolean;
   grid: boolean;
   labels: boolean;
+}
+
+// Each triple is mean, 16th and 84th percentile, in per cent by mass
+export interface SurfaceComposition {
+  basis: 'colour' | 'dynamical_class';
+  types: [number, number, number]; // probability of the Bowl, Double-dip and Cliff types
+  mix: [number, number, number][]; // silicates, organics, ices
+  el: [number, number, number][]; // order of TnoCatalogueMeta.compElements
+  colours?: string[];
+  odd?: number;
 }
