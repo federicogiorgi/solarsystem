@@ -65,8 +65,8 @@ const ELEMENT_NAMES: Record<string, string> = {
   Ni: 'Nickel', N: 'Nitrogen', Ca: 'Calcium', Al: 'Aluminum',
 };
 
-// Shown for the objects without designation that passed vetting (L2 and L1)
-const NEW_OBJECT_STATUSES = new Set(['l2_n', 'l2_t', 'l2_o', 'l1']);
+// Shown for the objects found in this work (L2 and L1) and for the candidates of Paper I
+const NEW_OBJECT_STATUSES = new Set(['l2_n', 'l2_t', 'l2_o', 'l1', 'paper1']);
 
 function compositionHtml(c: NonNullable<TnoCatalogueMeta['composition']>): string {
   const main = c.element.filter(([el]) => el in ELEMENT_NAMES);
@@ -79,7 +79,7 @@ function compositionHtml(c: NonNullable<TnoCatalogueMeta['composition']>): strin
             ${main.map(([el, pct, lo, hi]) => `<tr><td>${ELEMENT_NAMES[el]} (${esc(el)})</td><td>~${pct.toFixed(1)}% <span class="kv-err">(${lo.toFixed(1)}–${hi.toFixed(1)})</span></td></tr>`).join('')}
             <tr><td>All other elements</td><td>~${other.toFixed(1)}%</td></tr>
           </table>
-          <div class="insp-note">Not measured. A guess for an assumed mixture (on average ${esc(mix)}), the same for every new object.</div>
+          <div class="insp-note">Not measured. A guess for an assumed mixture (on average ${esc(mix)}), the same for every object.</div>
         </div>`;
 }
 
