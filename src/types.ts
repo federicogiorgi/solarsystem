@@ -227,6 +227,8 @@ export interface TnoCatalogueMeta {
   statusCounts: Record<string, number>;
   paper: PaperCounts;
   ree: { pContains: number; ppm: number; ppm16: number; ppm84: number };
+  // Assumed composition: name, mean, 16th and 84th percentile (per cent by mass)
+  composition: Record<'ingredient' | 'element', [string, number, number, number][]>;
   source: string;
 }
 

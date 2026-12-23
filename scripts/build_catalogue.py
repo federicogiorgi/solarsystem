@@ -5,7 +5,7 @@ Build static JSON datasets for the Outer Solar System Explorer from:
      (manuscript/version<N>/supp/Table_S1_catalogue.csv, Table_S2_new_objects_L2.csv,
       of the highest-numbered version folder,
       results/120_catalogue_objects.tsv, 120_new_objects.tsv, 120_catalogue_links.tsv,
-      results/173_rare_earth_estimate.tsv: model estimate, not a measurement)
+      results/173_rare_earth_estimate.tsv, 174_element_composition.tsv: model estimates, not measurements)
   2. NASA JPL SBDB API (full-precision osculating elements for 15 dwarf planets)
   3. JPL Standish (1992) / SSD Table 1 J2000 orbital elements + rates for the 8 planets.
 
@@ -569,6 +569,15 @@ def build_tnos() -> dict[str, Any]:
     assert len(ree_common) == 1, "Concentration is expected to be common to all objects"
     ree_p, ree_med, ree_lo, ree_hi = (float(x) for x in ree_common.pop())
 
+    # Element composition of an assumed mixture of rock, organics and water ice (the same for every object)
+    with open(EXO_DIR / "results" / "174_element_composition.tsv", encoding="utf-8") as f:
+        comp_rows = list(csv.DictReader(f, delimiter="\t"))
+    composition = {
+        kind: [[r["component"]] + [round(float(r[k]), 2) for k in ("mean_pct", "p16_pct", "p84_pct")]
+               for r in comp_rows if r["kind"] == kind]
+        for kind in ("ingredient", "element")
+    }
+
     # Extra fallback epoch ra/dec from 120_catalogue_links (used for NSC0001..NSC0007)
     # Also collect first_paper (exoplanets/) internal_link_id aliases for every catalogue_name
     link_radec: dict[str, tuple[float, float, float]] = {}
@@ -1022,6 +1031,7 @@ def build_tnos() -> dict[str, Any]:
             "statusCounts": status_counts,
             "paper": paper,
             "ree": {"pContains": ree_p, "ppm": ree_med, "ppm16": ree_lo, "ppm84": ree_hi},
+            "composition": composition,
             "source": "Giorgi (2026), catalogue of trans-Neptunian objects from NSC DR2, DECaPS2, HSC-SSP PDR3 Wide and Mosaic3 (Table S1, version 1.0)",
         },
         "tnos": tnos,

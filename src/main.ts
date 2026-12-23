@@ -36,6 +36,7 @@ import type {
   SunData,
   TnoData,
   TnosPayload,
+  TnoCatalogueMeta,
 } from './types';
 
 function esc(s: string | number | null | undefined): string {
@@ -56,6 +57,29 @@ const REE_SIZE_BASIS: Record<string, string> = {
   measured_size: 'the published diameter',
   population_albedo: 'a diameter assumed from H and typical albedos',
 };
+
+const ELEMENT_NAMES: Record<string, string> = {
+  O: 'Oxygen', C: 'Carbon', Fe: 'Iron', Si: 'Silicon', Mg: 'Magnesium', H: 'Hydrogen', S: 'Sulfur',
+  Ni: 'Nickel', N: 'Nitrogen', Ca: 'Calcium', Al: 'Aluminum',
+};
+
+// Shown for the objects without designation that passed vetting (L2 and L1)
+const NEW_OBJECT_STATUSES = new Set(['l2_n', 'l2_t', 'l2_o', 'l1']);
+
+function compositionHtml(c: TnoCatalogueMeta['composition']): string {
+  const main = c.element.filter(([el]) => el in ELEMENT_NAMES);
+  const other = 100 - main.reduce((sum, r) => sum + r[1], 0);
+  const mix = c.ingredient.map(([name, pct]) => `${Math.round(pct)}% ${name}`).join(', ');
+  return `
+        <div class="insp-block">
+          <div class="insp-block-title">Element Composition (Guess, % by Mass)</div>
+          <table class="kv-table">
+            ${main.map(([el, pct, lo, hi]) => `<tr><td>${ELEMENT_NAMES[el]} (${esc(el)})</td><td>~${pct.toFixed(1)}% <span class="kv-err">(${lo.toFixed(1)}–${hi.toFixed(1)})</span></td></tr>`).join('')}
+            <tr><td>All other elements</td><td>~${other.toFixed(1)}%</td></tr>
+          </table>
+          <div class="insp-note">Not measured. A guess for an assumed mixture (on average ${esc(mix)}), the same for every new object.</div>
+        </div>`;
+}
 
 function fmtKg(v: number): string {
   const p = Math.floor(Math.log10(v));
@@ -620,6 +644,7 @@ async function bootstrap(): Promise<void> {
             ${t.rz !== undefined ? `<tr><td>r − z Color</td><td>${t.rz.toFixed(3)} mag</td></tr>` : ''}
           </table>
         </div>
+        ${NEW_OBJECT_STATUSES.has(t.st) ? compositionHtml(meta.composition) : ''}
         <div class="insp-block">
           <div class="insp-block-title">Rare-Earth Content (Model Estimate)</div>
           <table class="kv-table">
