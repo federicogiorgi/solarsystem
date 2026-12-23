@@ -39,6 +39,8 @@ import type {
   TnoCatalogueMeta,
 } from './types';
 
+declare const __DATA_VERSION__: string;
+
 function esc(s: string | number | null | undefined): string {
   return String(s ?? '')
     .replace(/&/g, '&amp;')
@@ -66,7 +68,7 @@ const ELEMENT_NAMES: Record<string, string> = {
 // Shown for the objects without designation that passed vetting (L2 and L1)
 const NEW_OBJECT_STATUSES = new Set(['l2_n', 'l2_t', 'l2_o', 'l1']);
 
-function compositionHtml(c: TnoCatalogueMeta['composition']): string {
+function compositionHtml(c: NonNullable<TnoCatalogueMeta['composition']>): string {
   const main = c.element.filter(([el]) => el in ELEMENT_NAMES);
   const other = 100 - main.reduce((sum, r) => sum + r[1], 0);
   const mix = c.ingredient.map(([name, pct]) => `${Math.round(pct)}% ${name}`).join(', ');
@@ -105,10 +107,10 @@ function grToSwatchColor(gr: number): string {
 
 async function bootstrap(): Promise<void> {
   const [planetsRes, satellitesRes, dwarfsRes, tnosRes] = await Promise.all([
-    fetch('./data/planets.json'),
-    fetch('./data/satellites.json'),
-    fetch('./data/dwarfs.json'),
-    fetch('./data/tnos.json'),
+    fetch(`./data/planets.json?v=${__DATA_VERSION__}`),
+    fetch(`./data/satellites.json?v=${__DATA_VERSION__}`),
+    fetch(`./data/dwarfs.json?v=${__DATA_VERSION__}`),
+    fetch(`./data/tnos.json?v=${__DATA_VERSION__}`),
   ]);
   if (!planetsRes.ok || !satellitesRes.ok || !dwarfsRes.ok || !tnosRes.ok) {
     throw new Error('Failed to load solar system catalogue data.');
@@ -644,7 +646,7 @@ async function bootstrap(): Promise<void> {
             ${t.rz !== undefined ? `<tr><td>r − z Color</td><td>${t.rz.toFixed(3)} mag</td></tr>` : ''}
           </table>
         </div>
-        ${NEW_OBJECT_STATUSES.has(t.st) ? compositionHtml(meta.composition) : ''}
+        ${NEW_OBJECT_STATUSES.has(t.st) && meta.composition ? compositionHtml(meta.composition) : ''}
         <div class="insp-block">
           <div class="insp-block-title">Rare-Earth Content (Model Estimate)</div>
           <table class="kv-table">
